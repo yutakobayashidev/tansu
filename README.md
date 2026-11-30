@@ -135,6 +135,19 @@ Maestro flows:
    point `BASE_URL` at an endpoint that answers `GET /models` with 2xx, such as
    `https://httpbin.org/anything` with a dummy key.
 
+   On a device whose system locale is not English, switch only DocumentsUI to
+   English for the run with a per-app locale, then clear it afterwards:
+
+   ```bash
+   adb -s SERIAL shell cmd locale set-app-locales com.google.android.documentsui \
+     --user 0 --locales en-US
+   adb -s SERIAL shell cmd locale set-app-locales com.google.android.documentsui --user 0
+   ```
+
+   A password manager's save dialog can cover the app while the settings
+   screen stores the API key. If that happens, decline it and temporarily
+   disable the autofill service while running the flow.
+
 Return `emulator` to `false` before committing unless a change genuinely needs
 an emulator in CI.
 
