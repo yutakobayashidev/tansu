@@ -8,6 +8,10 @@ plugins {
 
 val updateGoldens = providers.gradleProperty("updateGoldens").isPresent
 
+// ADR 0006: SIWC は `tansu.siwc=true` のときだけ組み込む。既定値は gradle.properties に置く。
+val siwcEnabled = providers.gradleProperty("tansu.siwc").map(String::toBoolean).getOrElse(false)
+val siwcSourceSet = if (siwcEnabled) "siwcEnabled" else "siwcDisabled"
+
 android {
   namespace = "dev.yutakobayashi.tansu"
   compileSdk = 36
@@ -55,6 +59,12 @@ android {
       test.inputs.dir(schemaDir).withPropertyName("roomSchemas").withPathSensitivity(PathSensitivity.RELATIVE)
       test.systemProperty("tansu.room.schemaDir", schemaDir.asFile.absolutePath)
     }
+  }
+
+  sourceSets {
+    // 認証方式を登録する配線コードだけを、フラグに応じて切り替える。
+    getByName("main").kotlin.directories.add("src/$siwcSourceSet/kotlin")
+    getByName("test").kotlin.directories.add("src/test${siwcSourceSet.replaceFirstChar(Char::uppercase)}/kotlin")
   }
 
   packaging {
@@ -122,4 +132,8 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  if (siwcEnabled) {
+    implementation(project(":siwc"))
+  }
 }

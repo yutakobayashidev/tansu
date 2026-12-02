@@ -1,0 +1,24 @@
+plugins {
+  alias(libs.plugins.android.library)
+}
+
+android {
+  namespace = "dev.yutakobayashi.tansu.siwc"
+  compileSdk = 36
+  defaultConfig {
+    minSdk = 26
+  }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+  }
+  buildFeatures {
+    aidl = false
+    buildConfig = false
+    shaders = false
+  }
+}
+
+kotlin {
+  jvmToolchain(21)
+}

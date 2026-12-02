@@ -5,6 +5,8 @@ import android.content.Context
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClient
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
 import dev.yutakobayashi.tansu.data.analysis.ChatCompletionsAnalysisClient
+import dev.yutakobayashi.tansu.data.auth.AuthMethodRegistry
+import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -38,6 +40,9 @@ class AppContainer(context: Context) {
       ioDispatcher = Dispatchers.IO,
     )
   }
+
+  /** このビルドで選べる認証方式。SIWC は `tansu.siwc=true` のビルドだけに入る。 */
+  val authMethods: AuthMethodRegistry by lazy { buildAuthMethodRegistry() }
 
   val connectionChecker: ConnectionChecker by lazy {
     ModelsEndpointConnectionChecker(byoSettingsRepository, Dispatchers.IO)
