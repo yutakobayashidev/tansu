@@ -25,11 +25,19 @@ jobs:
             access-tokens = github.com=${{ github.token }}
       - run: nix flake check
 
-  unit-test:
+  # ADR 0006: SIWC のフラグ（tansu.siwc）を無効・有効の両方でビルドする。
+  build:
+    name: build (siwc=${{ matrix.siwc }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        siwc: ["false", "true"]
+    env:
+      SIWC: ${{ matrix.siwc }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -40,7 +48,21 @@ jobs:
           github_access_token: ${{ github.token }}
           nix_conf: |
             access-tokens = github.com=${{ github.token }}
-      - run: nix develop --command android-dev gradle testDebugUnitTest lintDebug
+      - run: nix develop --command android-dev gradle "-Ptansu.siwc=$SIWC" assembleDebug testDebugUnitTest lintDebug
+      - name: Check that the APK contains SIWC classes only when the flag is on
+        run: |
+          # apkanalyzer が失敗したら、ここでステップを止める。
+          packages=$(nix develop --command apkanalyzer dex packages app/build/outputs/apk/debug/app-debug.apk)
+          count=$(grep -c '^C .*dev\.yutakobayashi\.tansu\.siwc\.' <<<"$packages" || true)
+          echo "SIWC classes in the APK: $count"
+          if [ "$SIWC" = "true" ] && [ "$count" -eq 0 ]; then
+            echo "::error::tansu.siwc=true but the APK has no SIWC classes"
+            exit 1
+          fi
+          if [ "$SIWC" = "false" ] && [ "$count" -ne 0 ]; then
+            echo "::error::tansu.siwc=false but the APK contains SIWC classes"
+            exit 1
+          fi
 
   gha-lint:
     permissions:
@@ -50,7 +72,7 @@ jobs:
   # Add every new job to `needs`.
   ci-gate:
     if: always()
-    needs: [flake-check, unit-test, gha-lint]
+    needs: [flake-check, build, gha-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

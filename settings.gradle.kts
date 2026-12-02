@@ -33,3 +33,6 @@ plugins {
 rootProject.name = "tansu"
 
 include(":app")
+
+// ADR 0006: `app` は `tansu.siwc=true` のときだけ依存に含める。
+include(":siwc")
