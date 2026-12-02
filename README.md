@@ -35,6 +35,16 @@ Build and check:
 android-dev gradle assembleDebug testDebugUnitTest lintDebug
 ```
 
+Sign in with ChatGPT (SIWC) lives in the `siwc/` module, and `app` depends on it
+only when the Gradle property `tansu.siwc` is `true`. The default in
+`gradle.properties` is `false`, so a plain build contains no SIWC code
+([ADR 0006](docs/adr/0006-siwc-feature-flag-via-gradle-property.md)). To build
+with SIWC, pass the property on the command line; CI builds both ways:
+
+```bash
+android-dev gradle -Ptansu.siwc=true assembleDebug testDebugUnitTest lintDebug
+```
+
 JVM unit tests share helpers in `app/src/test/kotlin/.../testing/`:
 
 - `AnalysisFixture`: six fixed analysis responses in
@@ -158,6 +168,9 @@ app/                  Android application module
   src/main/           production sources and resources
   src/test/           JVM unit tests
   src/androidTest/    instrumented tests
+  src/siwcEnabled/    wiring compiled only with -Ptansu.siwc=true
+  src/siwcDisabled/   wiring compiled otherwise
+siwc/                 Sign in with ChatGPT module (ADR 0006)
 docs/adr/             architecture decision records
 .maestro/             Maestro UI flows
 flake.nix             development shells and pinned Android SDK
