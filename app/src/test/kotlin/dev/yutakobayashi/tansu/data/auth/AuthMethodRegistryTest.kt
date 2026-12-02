@@ -5,15 +5,17 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class AuthMethodRegistryTest {
+  private val byo = ByoAuthMethod({ null })
+
   @Test
   fun `BYO を最初に登録する`() {
-    assertEquals(ByoAuthMethod, buildAuthMethodRegistry().methods.first())
+    assertEquals(byo, buildAuthMethodRegistry(byo).methods.first())
   }
 
   @Test
   fun `同じ識別子は二重に登録できない`() {
-    val registry = AuthMethodRegistry().apply { register(ByoAuthMethod) }
+    val registry = AuthMethodRegistry().apply { register(byo) }
 
-    assertThrows(IllegalArgumentException::class.java) { registry.register(ByoAuthMethod) }
+    assertThrows(IllegalArgumentException::class.java) { registry.register(ByoAuthMethod({ null })) }
   }
 }

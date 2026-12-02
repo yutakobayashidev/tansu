@@ -18,9 +18,6 @@ import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** 解析リクエストに載せる画像。[bytes] は名刺画像そのもの、または縮小した複製。 */
-class AnalysisImage(val bytes: ByteArray, val mimeType: String)
-
 /** 画像の寸法と形式。寸法は向きを補正する前の値で、長辺の判定にだけ使う。 */
 data class ImageInfo(val width: Int, val height: Int, val mimeType: String)
 

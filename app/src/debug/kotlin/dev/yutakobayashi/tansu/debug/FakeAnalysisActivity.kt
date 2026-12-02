@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import dev.yutakobayashi.tansu.MainActivity
 import dev.yutakobayashi.tansu.appContainer
+import dev.yutakobayashi.tansu.data.analysis.AnalysisClient
+import dev.yutakobayashi.tansu.data.analysis.AnalysisClientProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientResult
 import dev.yutakobayashi.tansu.data.analysis.ReadCard
 import kotlinx.coroutines.launch
@@ -54,7 +56,7 @@ class FakeAnalysisActivity : ComponentActivity() {
     if (!settings.summary.value.isComplete) {
       settings.save(baseUrl = "https://api.example.invalid/v1", model = "fake-model", apiKey = "sk-fake")
     }
-    container.analysisClient = { _, _ -> AnalysisClientResult.Read(cards) }
+    container.analysisClientOverride = AnalysisClientProvider { AnalysisClient { AnalysisClientResult.Read(cards) } }
   }
 
   private companion object {

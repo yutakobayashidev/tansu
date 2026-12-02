@@ -180,6 +180,7 @@ app/                  Android application module
   src/androidTest/    instrumented tests
   src/siwcEnabled/    wiring compiled only with -Ptansu.siwc=true
   src/siwcDisabled/   wiring compiled otherwise
+analysis-core/        analysis client interface, shared prompt and schema (ADR 0007)
 siwc/                 Sign in with ChatGPT module (ADR 0006)
 docs/adr/             architecture decision records
 .maestro/             Maestro UI flows

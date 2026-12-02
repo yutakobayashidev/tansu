@@ -1,5 +1,6 @@
 plugins {
   alias(libs.plugins.android.library)
+  alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -21,4 +22,9 @@ android {
 
 kotlin {
   jvmToolchain(21)
+}
+
+dependencies {
+  // 認証方式と解析クライアントの型（ADR 0007）。
+  api(project(":analysis-core"))
 }

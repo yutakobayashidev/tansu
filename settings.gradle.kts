@@ -34,5 +34,8 @@ rootProject.name = "tansu"
 
 include(":app")
 
+// 解析クライアントの型・スキーマ・指示文。`app` と `siwc` の両方が使う（ADR 0007）。
+include(":analysis-core")
+
 // ADR 0006: `app` は `tansu.siwc=true` のときだけ依存に含める。
 include(":siwc")

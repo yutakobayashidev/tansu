@@ -4,7 +4,6 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisClient
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientResult
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.AnalysisImage
-import dev.yutakobayashi.tansu.data.settings.AnalysisCredentials
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -13,7 +12,7 @@ import kotlinx.coroutines.CompletableDeferred
  * 結果を積まずに呼ぶとテストを失敗させる。リクエスト数を数えるテストで、想定外の呼び出しを見逃さないため。
  */
 class FakeAnalysisClient : AnalysisClient {
-  data class Call(val credentials: AnalysisCredentials, val image: AnalysisImage)
+  data class Call(val image: AnalysisImage)
 
   private val responses = ArrayDeque<suspend () -> AnalysisClientResult>()
   private val recorded = mutableListOf<Call>()
@@ -48,10 +47,10 @@ class FakeAnalysisClient : AnalysisClient {
     return this
   }
 
-  override suspend fun analyze(credentials: AnalysisCredentials, image: AnalysisImage): AnalysisClientResult {
+  override suspend fun analyze(image: AnalysisImage): AnalysisClientResult {
     val answer =
       synchronized(this) {
-        recorded += Call(credentials, image)
+        recorded += Call(image)
         responses.removeFirstOrNull()
       } ?: throw AssertionError("FakeAnalysisClient was called $callCount times but no response was queued")
     return answer()

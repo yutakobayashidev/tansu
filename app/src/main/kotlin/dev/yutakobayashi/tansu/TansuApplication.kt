@@ -2,10 +2,10 @@ package dev.yutakobayashi.tansu
 
 import android.app.Application
 import android.content.Context
-import dev.yutakobayashi.tansu.data.analysis.AnalysisClient
+import dev.yutakobayashi.tansu.data.analysis.AnalysisClientProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
-import dev.yutakobayashi.tansu.data.analysis.ChatCompletionsAnalysisClient
 import dev.yutakobayashi.tansu.data.auth.AuthMethodRegistry
+import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
@@ -41,8 +41,10 @@ class AppContainer(context: Context) {
     )
   }
 
+  val byoAuthMethod: ByoAuthMethod by lazy { ByoAuthMethod(byoSettingsRepository) }
+
   /** このビルドで選べる認証方式。SIWC は `tansu.siwc=true` のビルドだけに入る。 */
-  val authMethods: AuthMethodRegistry by lazy { buildAuthMethodRegistry() }
+  val authMethods: AuthMethodRegistry by lazy { buildAuthMethodRegistry(byoAuthMethod) }
 
   val connectionChecker: ConnectionChecker by lazy {
     ModelsEndpointConnectionChecker(byoSettingsRepository, Dispatchers.IO)
@@ -61,17 +63,17 @@ class AppContainer(context: Context) {
   }
 
   /**
-   * 解析に使うクライアント。debug ビルドの E2E では HTTP を使わない偽物に差し替える。
+   * 解析クライアントを返す認証方式の差し替え。debug ビルドの E2E で、HTTP を使わない偽物を入れる。
    *
-   * [analysisRunner] は呼び出しのたびにこの値を読むので、差し替えた後に始めた解析から新しい値を使う。
+   * `null` なら設定済みの認証方式を使う。認証方式を選ぶ設定はまだ無いので、BYO を使う。
+   * [analysisRunner] は解析のたびにこの値を読むので、差し替えた後に始めた解析から新しい値を使う。
    */
-  @Volatile var analysisClient: AnalysisClient = ChatCompletionsAnalysisClient()
+  @Volatile var analysisClientOverride: AnalysisClientProvider? = null
 
   val analysisRunner: AnalysisRunner by lazy {
     AnalysisRunner(
       repository = cardRepository,
-      credentialsProvider = byoSettingsRepository,
-      client = { credentials, image -> analysisClient.analyze(credentials, image) },
+      clientProvider = { (analysisClientOverride ?: byoAuthMethod).analysisClient() },
       ioDispatcher = Dispatchers.IO,
     )
   }

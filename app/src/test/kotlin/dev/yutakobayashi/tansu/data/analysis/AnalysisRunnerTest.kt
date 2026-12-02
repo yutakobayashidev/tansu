@@ -2,6 +2,7 @@ package dev.yutakobayashi.tansu.data.analysis
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -67,8 +68,10 @@ class AnalysisRunnerTest {
     imageDirectory.deleteRecursively()
   }
 
-  private fun runner(client: AnalysisClient = ChatCompletionsAnalysisClient()) =
-    AnalysisRunner(repository, { credentials }, client, ioDispatcher = Dispatchers.IO)
+  private fun runner() = AnalysisRunner(repository, ByoAuthMethod({ credentials }), ioDispatcher = Dispatchers.IO)
+
+  private fun runner(client: AnalysisClient) =
+    AnalysisRunner(repository, { credentials?.let { client } }, ioDispatcher = Dispatchers.IO)
 
   private suspend fun importImage(): ContentHash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
 
@@ -118,9 +121,9 @@ class AnalysisRunnerTest {
     val hash = importImage()
     server.enqueue(MockResponse().setBody(chatCompletionBody("""{"cards":[]}""")))
     var sent: AnalysisImage? = null
-    val recording = AnalysisClient { credentials, image ->
+    val recording = AnalysisClient { image ->
       sent = image
-      ChatCompletionsAnalysisClient().analyze(credentials, image)
+      ChatCompletionsAnalysisClient().analyze(credentials!!, image)
     }
 
     val result = runner(recording).run(hash)
@@ -165,7 +168,7 @@ class AnalysisRunnerTest {
   fun cancellationLeavesTheAnalysisFailedInsteadOfAnalyzing() = runTest {
     val hash = importImage()
     val started = CompletableDeferred<Unit>()
-    val hanging = AnalysisClient { _, _ ->
+    val hanging = AnalysisClient { _ ->
       started.complete(Unit)
       awaitCancellation()
     }
