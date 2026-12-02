@@ -50,6 +50,10 @@ android {
         layout.buildDirectory.dir("golden-actual/${test.name}").get().asFile.absolutePath,
       )
       test.systemProperty("tansu.golden.update", updateGoldens.toString())
+      // Room の移行テストが、書き出し済みの古い版の schema から DB を作るために読む。
+      val schemaDir = layout.projectDirectory.dir("schemas")
+      test.inputs.dir(schemaDir).withPropertyName("roomSchemas").withPathSensitivity(PathSensitivity.RELATIVE)
+      test.systemProperty("tansu.room.schemaDir", schemaDir.asFile.absolutePath)
     }
   }
 

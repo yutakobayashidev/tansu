@@ -20,6 +20,7 @@ internal object ExportFixtures {
       fn = requireNotNull(PropertyValue.of(read.fn)),
       details =
         CardDetails.fromRaw(
+          fnAlt = read.fnAlt,
           n = read.n,
           org = read.org,
           title = read.title,

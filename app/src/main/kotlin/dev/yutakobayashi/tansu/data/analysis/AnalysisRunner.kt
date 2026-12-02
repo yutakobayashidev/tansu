@@ -79,6 +79,7 @@ private fun ReadCard.toCandidate(sourceImage: ContentHash): Candidate =
     fn = fn,
     details =
       CardDetails.fromRaw(
+        fnAlt = fnAlt,
         n = n,
         org = org,
         title = title,

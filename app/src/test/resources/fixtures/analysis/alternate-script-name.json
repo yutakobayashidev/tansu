@@ -1,0 +1,16 @@
+{
+  "cards": [
+    {
+      "fn": "検証 花子",
+      "fn_alt": "Hanako Kensho",
+      "n": "検証;花子;;;",
+      "org": "株式会社見本システムズ",
+      "title": "開発部 主任",
+      "tel": ["06-0000-0000"],
+      "email": ["hanako.kensho@example.jp"],
+      "adr": null,
+      "url": null,
+      "note": null
+    }
+  ]
+}

@@ -366,6 +366,9 @@ private fun Properties(index: Int, review: CandidateReview) {
       attention = if (candidate.fn == null) Attention.Blocking else Attention.None,
       tag = ReviewTestTags.property(index, "FN"),
     )
+    details.fnAlt?.let {
+      PropertyRow(stringResource(R.string.property_fn_alt), it.value, tag = ReviewTestTags.property(index, "FN_ALT"))
+    }
     details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
     details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
     details.title?.let { PropertyRow(stringResource(R.string.property_title), it.value) }
@@ -485,7 +488,7 @@ private val PREVIEW_REVIEW =
       Candidate.fromRaw(
         PREVIEW_HASH,
         "山田 太郎",
-        CardDetails.fromRaw(org = "株式会社サンプル商事", title = "営業部 部長", email = listOf("taro@@example")),
+        CardDetails.fromRaw(fnAlt = "Taro Yamada", org = "株式会社サンプル商事", title = "営業部 部長", email = listOf("taro@@example")),
       ),
       Candidate.fromRaw(PREVIEW_HASH, null, CardDetails.fromRaw(org = "架空大学")),
       Candidate.fromRaw(PREVIEW_HASH, "山田 太郎", CardDetails(org = PropertyValue.of("Example Inc."))),

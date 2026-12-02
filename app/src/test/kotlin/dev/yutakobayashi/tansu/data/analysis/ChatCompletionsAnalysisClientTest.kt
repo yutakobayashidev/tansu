@@ -150,12 +150,13 @@ class ChatCompletionsAnalysisClientTest {
     val IMAGE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, 1, 2, 3)
 
     const val CARDS_JSON =
-      """{"cards":[{"fn":"山田 太郎","n":"山田;太郎;;;","org":"Example 株式会社","title":null,""" +
+      """{"cards":[{"fn":"山田 太郎","fn_alt":"Taro Yamada","n":"山田;太郎;;;","org":"Example 株式会社","title":null,""" +
         """"tel":["03-0000-0000"],"email":["taro@example.com"],"adr":null,"url":null,"note":null}]}"""
 
     val EXPECTED_CARD =
       ReadCard(
         fn = "山田 太郎",
+        fnAlt = "Taro Yamada",
         n = "山田;太郎;;;",
         org = "Example 株式会社",
         title = null,

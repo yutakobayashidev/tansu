@@ -35,6 +35,9 @@ enum class AnalysisFixture(val fileName: String, val expectedCards: Int) {
 
   /** カンマ・二重引用符・改行を含む値（AC10）。CSV と vCard のエスケープ確認に使う。 */
   SpecialCharacters("special-characters.json", 1),
+
+  /** 漢字とローマ字で氏名を併記した名刺 1 枚（ADR 0008）。`fn_alt` を持つ。 */
+  AlternateScriptName("alternate-script-name.json", 1),
   ;
 
   /** モデルが返す本文そのもの。Chat Completions では `message.content` に入る。 */

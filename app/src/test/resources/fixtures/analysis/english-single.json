@@ -2,6 +2,7 @@
   "cards": [
     {
       "fn": "Jane Doe",
+      "fn_alt": null,
       "n": "Doe;Jane;;;",
       "org": "Example Widgets Inc.",
       "title": "Head of Partnerships",

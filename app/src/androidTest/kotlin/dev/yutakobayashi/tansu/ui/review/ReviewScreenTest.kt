@@ -64,6 +64,22 @@ class ReviewScreenTest {
   private fun candidate(fn: String?, vararg email: String) =
     Candidate.fromRaw(HASH, fn, CardDetails.fromRaw(org = "株式会社サンプル商事", email = email.toList()))
 
+  /** ADR 0008: 併記された氏名は、あるときだけ別表記の行に出る。 */
+  @Test
+  fun alternateNameIsShownOnlyWhenPresent() {
+    val withAlt =
+      Candidate.fromRaw(HASH, "検証 花子", CardDetails.fromRaw(fnAlt = "Hanako Kensho", org = "株式会社見本システムズ"))
+    show(ReviewUiState.Reviewing(ReadResultReview.of(listOf(withAlt, candidate("鈴木 一郎")))))
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(0, "FN_ALT"))
+      .assertTextContains(string(R.string.property_fn_alt))
+      .assertTextContains("Hanako Kensho")
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.PAGER).performTouchInput { swipeLeft() }
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(1, "FN")).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(1, "FN_ALT")).assertDoesNotExist()
+  }
+
   @Test
   fun malformedEmailIsYellowMissingFnIsRedAndYellowCanStillBeSaved() {
     // AC20

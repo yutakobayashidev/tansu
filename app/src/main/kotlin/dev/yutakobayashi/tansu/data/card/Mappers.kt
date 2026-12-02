@@ -68,6 +68,7 @@ internal fun SavedCardRow.toDomain() = SavedCard(
 )
 
 private fun CardDetails.toColumns() = DetailsColumns(
+  fnAlt = fnAlt?.value,
   n = n?.value,
   org = org?.value,
   title = title?.value,
@@ -79,6 +80,7 @@ private fun CardDetails.toColumns() = DetailsColumns(
 )
 
 private fun DetailsColumns.toDomain() = CardDetails.fromRaw(
+  fnAlt = fnAlt,
   n = n,
   org = org,
   title = title,
