@@ -15,9 +15,11 @@
 
 | ADR | Status | Decision |
 |---|---|---|
-| [0001](0001-dual-auth-byo-first-with-flagged-chatgpt-sign-in.md) | Accepted | 両対応。BYO を先行出荷し、SIWC は機能フラグで隔離 |
+| [0001](0001-dual-auth-byo-first-with-flagged-chatgpt-sign-in.md) | Accepted（認証インターフェースの形は 0007 で置換） | 両対応。BYO を先行出荷し、SIWC は機能フラグで隔離 |
 | [0002](0002-select-image-folder-via-saf.md) | Accepted | 名刺画像フォルダは SAF で指定する |
 | [0003](0003-extract-all-cards-and-keep-original-images.md) | Accepted | 1画像を解析して N 件の候補を全件扱い、画像は無加工で複製保持する |
-| [0004](0004-export-vcard4-and-csv-with-conditional-photo.md) | Accepted | 出力は vCard 4.0 + CSV とし、PHOTO は候補が1件のときだけ縮小版を埋め込む。CSV は `photo_sha256` で画像を参照する |
+| [0004](0004-export-vcard4-and-csv-with-conditional-photo.md) | Accepted（CSV ヘッダは 0008 で置換） | 出力は vCard 4.0 + CSV とし、PHOTO は候補が1件のときだけ縮小版を埋め込む。CSV は `photo_sha256` で画像を参照する |
 | [0005](0005-delete-saved-cards-in-v1.md) | Accepted | 保存済み名刺の削除を v1 に含める。最後の 1 件を消すと複製も削除し、原本は残す |
 | [0006](0006-siwc-feature-flag-via-gradle-property.md) | Accepted | SIWC の機能フラグは `buildConfig = false` のまま Gradle property で SIWC モジュールの組み込みを切り替える |
+| [0007](0007-auth-method-provides-analysis-client.md) | Accepted | 認証方式ごとに資格情報を束ねた解析クライアントを提供する。SIWC は Responses API、BYO は Chat Completions |
+| [0008](0008-keep-alternate-script-name-as-second-fn.md) | Accepted | 別の文字で併記された氏名を `fn_alt` として残し、vCard では同じ `ALTID` の 2 つ目の `FN`、CSV では `fn_alt` 列に出す |
