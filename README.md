@@ -45,6 +45,17 @@ with SIWC, pass the property on the command line; CI builds both ways:
 android-dev gradle -Ptansu.siwc=true assembleDebug testDebugUnitTest lintDebug
 ```
 
+A debug build with SIWC adds `SiwcDebugActivity`, a bare screen for checking
+sign-in, token refresh and sign-out on a device until the settings UI exists.
+It shows the state and the access token expiry, never token or `client_id`
+values. Sign in with a test ChatGPT account:
+
+```bash
+adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s SERIAL shell am start -n \
+  dev.yutakobayashi.tansu/dev.yutakobayashi.tansu.siwc.debug.SiwcDebugActivity
+```
+
 JVM unit tests share helpers in `app/src/test/kotlin/.../testing/`:
 
 - `AnalysisFixture`: six fixed analysis responses in

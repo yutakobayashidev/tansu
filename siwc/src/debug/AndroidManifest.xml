@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+          SIWC のサインインを実機で確かめるための debug 専用画面。設定画面の UI（#44）ができるまで使う。
+          adb shell am start -n dev.yutakobayashi.tansu/dev.yutakobayashi.tansu.siwc.debug.SiwcDebugActivity
+        -->
+        <activity
+            android:name=".debug.SiwcDebugActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+
+</manifest>

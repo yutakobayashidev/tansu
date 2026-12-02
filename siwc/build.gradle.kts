@@ -22,3 +22,13 @@ android {
 kotlin {
   jvmToolchain(21)
 }
+
+dependencies {
+  implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.browser)
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.serialization.json)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.okhttp.mockwebserver)
+}
