@@ -1,6 +1,6 @@
 # E1–E3: Sign in with ChatGPT の疎通・画像入力・json_schema 可否
 
-- Status: Proposed
+- Status: Done（2026-12-02 実施。E1・E2・E3 とも pass）
 - Date: 2026-11-26
 - 関連: ADR 0001（SIWC は機能フラグで隔離）
 - 目的: SIWC のフラグを外せるかを、3つの実測で決める
@@ -17,15 +17,15 @@
 
 | 項目 | 値 |
 |---|---|
-| 実施日 / 実施者 | |
-| 契約プラン | |
-| E1 結果（response.completed まで到達） | |
-| 発行 client_id の prefix（`oaiapp_...` の有無） | |
-| 付与スコープに `chatgpt.tokens.use.direct` があるか | |
-| E2 で使えたモデル slug | |
-| E2 抽出できた FN（ダミー名刺と一致したか） | |
-| E3 の `text.format` 可否 | |
-| 各段の所要時間 | |
+| 実施日 / 実施者 | 2026-12-02 / yutakobayashidev |
+| 契約プラン | ChatGPT Plus |
+| E1 結果（response.completed まで到達） | 到達した（`gpt-6.2-sol`、応答テキスト `OK`） |
+| 発行 client_id の prefix（`oaiapp_...` の有無） | `oaiapp_` あり |
+| 付与スコープに `chatgpt.tokens.use.direct` があるか | ある。付与スコープは `chatgpt.tokens.use.direct email offline_access openid profile resource.invoke` |
+| E2 で使えたモデル slug | `gpt-6.2-sol`、`gpt-6-luna`、`gpt-5.6-luna`（試した 3 つすべて） |
+| E2 抽出できた FN（ダミー名刺と一致したか） | 3 つとも「検証 花子」を返し、一致した |
+| E3 の `text.format` 可否 | 可。3 slug とも 200 で、スキーマに一致する JSON が返った |
+| 各段の所要時間 | トークン交換は即時（`expires_in` 3600 秒、refresh token あり）。`/v1/models` 1.5 秒、E1 1.6 秒、E2 4.7–7.1 秒、E3 4.5–8.6 秒（いずれも 1 回の HTTP 応答完了まで） |
 
 ## E1: Responses API への疎通
 
@@ -209,6 +209,36 @@ E2 のボディに `text` を足す。strict モードでは全プロパティ�
 | pass | pass | fail | フラグ解除可。`structured_output = off` を既定に |
 | pass | fail | — | SIWC はこの用途に使えない。BYO のみで出荷し、SIWC は保留 |
 | fail | — | — | 参加資格・プラン・環境の問題。エラーコードで切り分ける |
+
+## 結果
+
+判定表の 1 行目（E1・E2・E3 とも pass）に当たる。SIWC のフラグは解除できる。既定モデルは `gpt-6.2-sol`、`structured_output` の既定は `auto` とする。
+
+### E1
+
+ChatGPT Plus のアカウントで認可した。コールバックには `code`・`state`・`iss`・`scope` と発行された `client_id`（`oaiapp_...`）が返り、`state` は送った値と一致した。トークン交換は 200 で、`/v1/models` も 200 だった。テキストだけの呼び出しは `response.created` から `response.completed` まで届き、`OK` を返した。
+
+承認は Linux 側で生成した認可 URL を Android 端末（Galaxy）のブラウザで開いて行った。`redirect_uri` は `127.0.0.1` 固定なので、リダイレクトは端末自身に向かって接続に失敗する。アドレスバーに残った URL から `code` を取り出し、Linux 側でトークン交換した。Android のブラウザで認可画面と承認が通ることは確認できたが、端末内のループバックで受ける構成（E4）は未検証のまま残る。
+
+### `/v1/models` の形
+
+応答は OpenAI 公開 API の `{"data": [...]}` ではなく、`{"models": [...]}` だった。各要素は `slug`・`visibility`・`input_modalities` などを持つ。`visibility == "list"` のモデルは 10 個あり、すべて `input_modalities` に `image` を含んでいた。BYO の接続確認は `/models` の応答コードだけを見ている。SIWC でモデル一覧から選ばせる場合は、この形を SIWC モジュールで読む。
+
+### E2
+
+試した 3 slug はいずれも 200 で `response.completed` まで届いた。出力のキー名はモデルごとに異なった（`name` / `name.ja` など）が、どれも「検証 花子」と会社名・電話・メール・住所・URL を印字どおりに返した。
+
+### E3
+
+E2 のリクエストに手順書のスキーマを `text.format`（`strict: true`）で足した。3 slug とも 200 で、`cards` の各要素が 11 個のキーをすべて持ち、配列の項目は配列で返った。`unsupported_parameter` などの 400 は出なかった。
+
+`fn` の値はモデルで分かれた。`gpt-6.2-sol` は「検証 花子」を返したが、`gpt-6-luna` と `gpt-5.6-luna` は「Hanako Kensho」を返した。名刺に漢字表記とローマ字表記が併記されているとき、どちらを `fn` にするかを指示文で決めておく必要がある。
+
+### 実装への影響
+
+- SIWC の接続先は Responses API（`POST /v1/responses`）である。現在の解析クライアントは Chat Completions（`/chat/completions`）を呼ぶため、SIWC では要求本文の組み立てと SSE の読み取りを別に用意する。
+- `temperature`・`max_output_tokens`・system ロールは今回も送っていない。これらを送った場合の挙動は確かめていない。
+- 機能フラグの実装方式は [ADR 0006](../adr/0006-siwc-feature-flag-via-gradle-property.md) で決めた。
 
 ## 失敗時の切り分け
 
