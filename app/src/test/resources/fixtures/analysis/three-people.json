@@ -2,6 +2,7 @@
   "cards": [
     {
       "fn": "山田 太郎",
+      "fn_alt": null,
       "n": "山田;太郎;;;",
       "org": "株式会社サンプル商事",
       "title": "営業部 部長",
@@ -13,6 +14,7 @@
     },
     {
       "fn": "Jane Doe",
+      "fn_alt": null,
       "n": "Doe;Jane;;;",
       "org": "Example Widgets Inc.",
       "title": null,
@@ -24,6 +26,7 @@
     },
     {
       "fn": "佐藤 花子",
+      "fn_alt": null,
       "n": null,
       "org": "架空大学",
       "title": "准教授",

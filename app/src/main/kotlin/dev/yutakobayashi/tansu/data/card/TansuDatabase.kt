@@ -18,8 +18,13 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     CardEntity::class,
     FolderImageHashEntity::class,
   ],
-  version = 3,
-  autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+  version = 4,
+  autoMigrations = [
+    AutoMigration(from = 1, to = 2),
+    AutoMigration(from = 2, to = 3),
+    // `candidate` と `card` に `fn_alt` 列を `NULL` 許容で足す。既存の行は `fn_alt` 無しのまま読める。
+    AutoMigration(from = 3, to = 4),
+  ],
 )
 @TypeConverters(Converters::class)
 abstract class TansuDatabase : RoomDatabase() {

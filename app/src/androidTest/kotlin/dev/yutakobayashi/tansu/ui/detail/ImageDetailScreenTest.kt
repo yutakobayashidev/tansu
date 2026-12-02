@@ -1,10 +1,12 @@
 package dev.yutakobayashi.tansu.ui.detail
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,6 +48,17 @@ class ImageDetailScreenTest {
     composeTestRule.onNodeWithText("山田 太郎").assertIsDisplayed()
     composeTestRule.onNodeWithText("株式会社サンプル商事").assertIsDisplayed()
     composeTestRule.onNodeWithText("佐藤 花子").assertIsDisplayed()
+  }
+
+  /** ADR 0008: 併記された氏名は、ある名刺にだけ別表記の行として出る。 */
+  @Test
+  fun alternateNameIsShownOnlyForCardsThatHaveOne() {
+    val kensho =
+      Card.of(Uid(UUID(0, 3)), PropertyValue.of("検証 花子")!!, CardDetails.fromRaw(fnAlt = "Hanako Kensho"))
+    show(ImageDetailUiState.Loaded(FILE, listOf(kensho, SATO)))
+
+    composeTestRule.onNodeWithText("Hanako Kensho").assertIsDisplayed()
+    composeTestRule.onAllNodesWithText(string(R.string.property_fn_alt)).assertCountEquals(1)
   }
 
   @Test

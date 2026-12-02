@@ -33,16 +33,31 @@ class AnalysisFixtureTest {
   }
 
   @Test
-  fun thereAreSixDistinctFixtures() {
-    assertEquals(6, AnalysisFixture.entries.size)
-    assertEquals(6, AnalysisFixture.entries.map { it.content }.toSet().size)
+  fun thereAreSevenDistinctFixtures() {
+    assertEquals(7, AnalysisFixture.entries.size)
+    assertEquals(7, AnalysisFixture.entries.map { it.content }.toSet().size)
   }
 
   @Test
   fun singleCardFixturesHaveAnFn() {
-    for (fixture in listOf(AnalysisFixture.JapaneseSingle, AnalysisFixture.EnglishSingle)) {
+    for (fixture in listOf(AnalysisFixture.JapaneseSingle, AnalysisFixture.EnglishSingle, AnalysisFixture.AlternateScriptName)) {
       assertTrue(fixture.name, fixture.cards.single().fn!!.isNotBlank())
     }
+  }
+
+  @Test
+  fun alternateScriptNameKeepsBothNamesAsPrinted() {
+    val card = AnalysisFixture.AlternateScriptName.cards.single()
+
+    assertEquals("検証 花子", card.fn)
+    assertEquals("Hanako Kensho", card.fnAlt)
+    assertEquals("Hanako Kensho", candidate(card).details.fnAlt?.value)
+  }
+
+  @Test
+  fun otherFixturesHaveNoAlternateName() {
+    val others = AnalysisFixture.entries - AnalysisFixture.AlternateScriptName
+    assertTrue(others.flatMap { it.cards }.all { it.fnAlt == null })
   }
 
   @Test
@@ -69,6 +84,16 @@ class AnalysisFixtureTest {
     Candidate.fromRaw(
       HASH_A,
       card.fn,
-      CardDetails.fromRaw(card.n, card.org, card.title, card.tel, card.email, card.adr, card.url, card.note),
+      CardDetails.fromRaw(
+        fnAlt = card.fnAlt,
+        n = card.n,
+        org = card.org,
+        title = card.title,
+        tel = card.tel,
+        email = card.email,
+        adr = card.adr,
+        url = card.url,
+        note = card.note,
+      ),
     )
 }

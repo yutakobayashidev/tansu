@@ -26,7 +26,8 @@ import kotlinx.coroutines.launch
  * ```
  *
  * `fixture` は `three-people`（3 人）、`needs-attention`（`FN` 空と形式不正の `EMAIL`）、
- * `same-fn`（`FN` が一致する 2 人）、`no-card`（該当なし）。値はすべて架空。
+ * `same-fn`（`FN` が一致する 2 人）、`no-card`（該当なし）、`alternate-script`（氏名を漢字とローマ字で併記した 1 人）。
+ * 値はすべて架空。
  */
 class FakeAnalysisActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,8 +60,8 @@ class FakeAnalysisActivity : ComponentActivity() {
   private companion object {
     const val TAG = "TansuFakeAnalysis"
 
-    fun card(fn: String?, org: String? = null, email: List<String> = emptyList()) =
-      ReadCard(fn = fn, n = null, org = org, title = null, tel = emptyList(), email = email, adr = null, url = null, note = null)
+    fun card(fn: String?, org: String? = null, email: List<String> = emptyList(), fnAlt: String? = null) =
+      ReadCard(fn = fn, fnAlt = fnAlt, n = null, org = org, title = null, tel = emptyList(), email = email, adr = null, url = null, note = null)
 
     val FIXTURES =
       mapOf(
@@ -74,6 +75,7 @@ class FakeAnalysisActivity : ComponentActivity() {
           listOf(card("", "株式会社サンプル商事"), card("鈴木 一郎", "株式会社サンプル商事", listOf("ichiro.suzuki@@example"))),
         "same-fn" to listOf(card("山田 太郎", "株式会社サンプル商事"), card("山田 太郎", "架空大学")),
         "no-card" to emptyList(),
+        "alternate-script" to listOf(card("検証 花子", "株式会社見本システムズ", fnAlt = "Hanako Kensho")),
       )
   }
 }

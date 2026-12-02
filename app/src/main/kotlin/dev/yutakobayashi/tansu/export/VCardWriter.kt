@@ -11,6 +11,7 @@ import java.util.Base64
  * - 75 オクテットを超える行は折り返す。UTF-8 の 1 文字の途中では切らない
  * - 値の無い項目はプロパティごと出さない
  * - 値は保持している文字列をそのまま使い、RFC 6350 のエスケープだけを施す
+ * - 別の文字で併記された氏名があれば、主表記を先にして 2 つの `FN` を同じ `ALTID` で出す（ADR 0008）
  */
 internal object VCardWriter {
   private const val CRLF = "\r\n"
@@ -28,7 +29,14 @@ internal object VCardWriter {
     add("BEGIN:VCARD")
     add("VERSION:4.0")
     add("UID:${export.uidValue()}")
-    add("FN:${text(card.fn)}")
+    val fnAlt = details.fnAlt
+    if (fnAlt == null) {
+      add("FN:${text(card.fn)}")
+    } else {
+      // 言語の判定は推測になるため `LANGUAGE` は付けない。
+      add("FN;ALTID=1:${text(card.fn)}")
+      add("FN;ALTID=1:${text(fnAlt)}")
+    }
     details.n?.let { add("N:${structured(it, N_COMPONENTS)}") }
     details.org?.let { add("ORG:${text(it)}") }
     details.title?.let { add("TITLE:${text(it)}") }

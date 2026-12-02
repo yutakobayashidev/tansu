@@ -21,6 +21,7 @@ class VCardWriterTest {
       ExportCard(card(2, AnalysisFixture.EnglishSingle.cards.single()), hash('b')),
       ExportCard(card(3, AnalysisFixture.SpecialCharacters.cards.single()), hash('c')),
       ExportCard(longNote(4), hash('d'), photo = ByteArray(120) { it.toByte() }),
+      ExportCard(card(5, AnalysisFixture.AlternateScriptName.cards.single()), hash('e')),
     )
 
   /** AC9・AC23: CRLF / UTF-8 / 75 オクテット / `VERSION:4.0` / `FN` / `UID` をゴールデンで固定する。 */
@@ -62,8 +63,37 @@ class VCardWriterTest {
   fun eachCardHasVersionUidAndFn() {
     val text = unfold(ExportFormat.VCard.write(cards))
 
-    assertEquals(4, Regex("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:[0-9a-f-]{36}\r\nFN:").findAll(text).count())
+    assertEquals(5, Regex("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:[0-9a-f-]{36}\r\nFN[:;]").findAll(text).count())
     assertTrue(text.contains("UID:urn:uuid:00000000-0000-4000-8000-000000000001\r\n"))
+  }
+
+  /** ADR 0008: 併記された氏名は、主表記を先にした 2 つの `FN` を同じ `ALTID` で出す。`LANGUAGE` は付けない。 */
+  @Test
+  fun writesAlternateNameAsSecondFnWithSameAltid() {
+    val card = card(1, AnalysisFixture.AlternateScriptName.cards.single())
+    val text = String(ExportFormat.VCard.write(listOf(ExportCard(card, hash('a')))), Charsets.UTF_8)
+
+    assertTrue(
+      text.startsWith(
+        "BEGIN:VCARD\r\n" +
+          "VERSION:4.0\r\n" +
+          "UID:urn:uuid:00000000-0000-4000-8000-000000000001\r\n" +
+          "FN;ALTID=1:検証 花子\r\n" +
+          "FN;ALTID=1:Hanako Kensho\r\n" +
+          "N:検証;花子;;;\r\n",
+      )
+    )
+    assertFalse(text.contains("LANGUAGE"))
+  }
+
+  /** `fn_alt` が無い名刺は `ALTID` の無い `FN` を 1 行だけ出す。 */
+  @Test
+  fun writesSingleFnWithoutAltidWhenNoAlternateName() {
+    val text = unfold(ExportFormat.VCard.write(cards.take(1)))
+
+    assertEquals(1, text.lines().count { it.startsWith("FN") })
+    assertTrue(text.contains("\r\nFN:山田 太郎\r\n"))
+    assertFalse(text.contains("ALTID"))
   }
 
   /** AC11: 値の無い項目はプロパティを 1 行も出さない。 */

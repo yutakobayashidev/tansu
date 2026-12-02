@@ -19,6 +19,7 @@ import kotlinx.serialization.json.putJsonObject
 @Serializable
 data class ReadCard(
   val fn: String?,
+  @SerialName("fn_alt") val fnAlt: String?,
   val n: String?,
   val org: String?,
   val title: String?,
@@ -42,7 +43,10 @@ internal object ChatCompletionsProtocol {
       "visible in the image, including cards that are partly visible. Copy text exactly as printed: " +
       "do not translate, guess, complete or normalize values. Use null for a property that is not " +
       "printed and an empty array when there is no TEL or EMAIL. If no business card is visible, " +
-      "return an empty `cards` array. Property names follow vCard 4.0."
+      "return an empty `cards` array. Property names follow vCard 4.0. `fn` is the person's name as " +
+      "printed in the largest type on the card. `fn_alt` is the same person's name when it is also " +
+      "printed in a different script (for example kanji and Latin letters); use null if it is not. " +
+      "Copy both as printed: do not transliterate a name into another script or guess either value."
 
   private val responseJson = Json { ignoreUnknownKeys = true }
 
@@ -109,6 +113,7 @@ internal object ChatCompletionsProtocol {
     val cardProperties =
       linkedMapOf(
         "fn" to nullableString,
+        "fn_alt" to nullableString,
         "n" to nullableString,
         "org" to nullableString,
         "title" to nullableString,
