@@ -86,7 +86,7 @@ internal fun SettingsScreen(
   authMethods: List<String> = listOf(ByoAuthMethod.ID),
   selectedAuthMethod: String = ByoAuthMethod.ID,
   onSelectAuthMethod: (String) -> Unit = {},
-  methodSettings: @Composable (id: String) -> Unit = { FlaggedAuthMethodSettings(it) },
+  methodSettings: @Composable (id: String) -> Unit = { FlaggedAuthMethodSettings(it, onSelectAuthMethod) },
 ) {
   Scaffold(
     modifier = modifier,

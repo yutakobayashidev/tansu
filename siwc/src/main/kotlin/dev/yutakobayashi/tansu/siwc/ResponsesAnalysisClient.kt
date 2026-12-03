@@ -6,6 +6,7 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.AnalysisHttp
 import dev.yutakobayashi.tansu.data.analysis.AnalysisHttp.singleAttempt
 import dev.yutakobayashi.tansu.data.analysis.AnalysisImage
+import android.util.Log
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -18,12 +19,15 @@ import okhttp3.Response
  *
  * `store: false`・`stream: true` で送り、SSE のイベントから本文を読む。1 回の呼び出しで HTTP リクエストを
  * 1 回だけ送る。自動リトライはせず、リダイレクトにも従わない（[AnalysisHttp]）。
+ *
+ * 受け付けられなかった項目（`error.param`）は [diagnostics] に渡す。既定ではログに出す。
  */
 class ResponsesAnalysisClient(
   baseClient: OkHttpClient = OkHttpClient(),
   private val endpoint: HttpUrl = Siwc.RESPONSES_URL.toHttpUrl(),
   connectTimeoutMillis: Long = AnalysisDefaults.CONNECT_TIMEOUT_MILLIS,
   callTimeoutMillis: Long = AnalysisDefaults.CALL_TIMEOUT_MILLIS,
+  private val diagnostics: ResponsesDiagnostics = LogDiagnostics,
 ) {
   private val client = AnalysisHttp.client(baseClient, connectTimeoutMillis, callTimeoutMillis)
 
@@ -41,16 +45,17 @@ class ResponsesAnalysisClient(
 
   private fun interpret(response: Response): AnalysisClientResult {
     val body = response.body ?: return AnalysisClientResult.Failed(AnalysisFailure.InvalidResponse)
-    if (response.isSuccessful) return ResponsesProtocol.readStream(body.source())
-    val failure =
-      ResponsesProtocol.errorCodeFailure(body.string())
-        ?: when (response.code) {
-          // アクセストークンが失効した（401）か、付与スコープが足りない（403）。どちらも再サインインで直る。
-          401,
-          403 -> AnalysisFailure.ReauthenticationRequired
-          429 -> AnalysisFailure.RateLimited
-          else -> AnalysisFailure.InvalidResponse
-        }
-    return AnalysisClientResult.Failed(failure)
+    if (response.isSuccessful) return ResponsesProtocol.readStream(body.source(), diagnostics)
+    return AnalysisClientResult.Failed(ResponsesProtocol.errorResponseFailure(response.code, body.string(), diagnostics))
+  }
+
+  private object LogDiagnostics : ResponsesDiagnostics {
+    override fun unsupportedCapability(param: String?) {
+      Log.w(TAG, "subscription_sharing_unsupported_capability: param=$param")
+    }
+  }
+
+  private companion object {
+    const val TAG = "SiwcResponses"
   }
 }

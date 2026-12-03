@@ -18,6 +18,7 @@ import dev.yutakobayashi.tansu.data.auth.AuthMethodSelectionStore
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.auth.SiwcDependencies
 import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
+import dev.yutakobayashi.tansu.siwc.Siwc
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.ui.home.HomeTestTags
@@ -32,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -153,6 +155,56 @@ class FlaggedAuthMethodScreenTest {
   }
 
   @Test
+  fun planUsageDisabled_offersApiKeyOrAllowAgainWithoutSignInError() {
+    // #62: 同意を断った・スコープが付与されなかったときは、サインインの失敗にせず、API キーかもう一度許可かを選ばせる。
+    composeTestRule.runOnUiThread { selection.select("siwc") }
+    var signInRequests = 0
+    composeTestRule.setContent {
+      val selected by selection.selectedId.collectAsState()
+      TansuTheme {
+        SettingsScreen(
+          uiState = SettingsUiState(),
+          onBack = {},
+          onBaseUrlChange = {},
+          onModelChange = {},
+          onApiKeyChange = {},
+          onSave = {},
+          onCheckConnection = {},
+          authMethods = selection.methods.map { it.id },
+          selectedAuthMethod = selected,
+          onSelectAuthMethod = selection::select,
+          methodSettings = {
+            SiwcSettingsContent(
+              uiState = SiwcSettingsUiState(authState = SiwcAuthState.PlanUsageDisabled, model = Siwc.DEFAULT_MODEL),
+              onSignIn = { signInRequests += 1 },
+              onAcceptConsent = {},
+              onDismissConsent = {},
+              onSignOut = {},
+              onSelectModel = {},
+              onReloadModels = {},
+              onUseApiKey = { selection.select(ByoAuthMethod.ID) },
+            )
+          },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText(string(R.string.siwc_status_plan_usage_disabled)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.PLAN_USAGE_DISABLED).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_IN_ERROR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.MODEL).assertIsNotEnabled()
+    composeTestRule.onNodeWithText(string(R.string.siwc_model_requires_plan_usage)).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.ALLOW_AGAIN).performClick()
+    assertEquals(1, signInRequests)
+
+    // API キーを使うと、BYO の設定に切り替わる。
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.USE_API_KEY).performClick()
+    composeTestRule.onNodeWithTag(SettingsTestTags.authMethodOption(ByoAuthMethod.ID)).assertIsSelected()
+    composeTestRule.onNodeWithTag(SettingsTestTags.BASE_URL).assertIsDisplayed()
+  }
+
+  @Test
   fun siwcSettings_showAccountMismatchGuidanceWhenReauthenticating() {
     // 再サインインで別のアカウントが選ばれたら、サインアウトしてからやり直すよう案内する。
     composeTestRule.setContent {
@@ -169,6 +221,7 @@ class FlaggedAuthMethodScreenTest {
           onSignOut = {},
           onSelectModel = {},
           onReloadModels = {},
+          onUseApiKey = {},
         )
       }
     }

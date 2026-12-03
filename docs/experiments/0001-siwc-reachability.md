@@ -242,13 +242,24 @@ E2 のリクエストに手順書のスキーマを `text.format`（`strict: tru
 
 ## 失敗時の切り分け
 
-| 症状 | 見るもの | 対処 |
+公式の [Errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery.md) と [Models and inference §3](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md) に合わせた（2026-12-03 照合）。エラーコードがあればコードで、無ければ HTTP 状態で切り分ける。ストリームの途中で届く `response.failed` のエラーコードも同じ表で読む。どの行でも自動では送り直さない。
+
+| 症状 | 意味 | 対処 |
 |---|---|---|
-| `invalid_grant` | code / verifier / redirect_uri の不一致 | 新しい認可からやり直す |
-| `subscription_sharing_usage_unavailable` | プラン未有効 | 契約とスコープを確認 |
-| `subscription_sharing_usage_limit_exceeded` | 上限到達 | 時間を置く。アプリ側は R27 の専用表示 |
-| `/v1/models` が 403 | スコープ不足 | 付与スコープを記録 |
+| 429 `subscription_sharing_usage_limit_exceeded` | プランの利用上限、またはアプリごとの上限に達した | プランを使う要求を止め、[ChatGPT の使用量の設定](https://chatgpt.com/settings/usage)で確かめる。プラン全体が空とは限らず、リセット時刻はこのコードからは分からない |
+| 503 `subscription_sharing_usage_unavailable` | 利用状況を確認できなかった | 資格情報を残し、時間を置いて再試行する。プラン未有効の意味ではない |
+| 503 `subscription_sharing_user_unavailable` | ユーザー・ワークスペースの情報を一時的に確認できなかった | 同上 |
+| コードの無い 503（`{"detail":"..."}` など） | 直接の経路が使えないか、有効になっていない | 同上。`detail` の文は診断用で、分類には使わない |
+| 403 `subscription_sharing_user_not_eligible` | このユーザー・ワークスペース・ポリシーではプランを使えない | 制限を説明する。同じ要求やサインインを繰り返さない。API キー（BYO）に切り替えられる |
+| 403 `chatpass_v2_scope_not_authorized`・`chatpass_v2_invalid_authorization_context` | 署名された権限の文脈が操作を許していない | クライアントと付与の設定を確かめる。再試行や支払い方法の変更では直らない |
+| 403 `subscription_sharing_route_not_supported` | メソッドかエンドポイントが対象外 | `POST /v1/responses` を使っているかを確かめる |
+| コードの無い 403 | 提供地域などのポリシーで受け付けられなかった | 制限を示す。再サインインでは直らない |
+| 401、401 `subscription_sharing_invalid_user` | 署名された身元か権限が受け付けられなかった | 要求 ID を残し、資格情報の失敗として調べる。トークンを捨ててサインインし直す |
+| 更新で `invalid_grant`・`invalid_refresh_token`・`refresh_token_expired` など | refresh token が使えない | トークンを捨て、保存済みの client_id で認可からやり直す |
+| 400 `subscription_sharing_unsupported_capability` | 入力・ツール・モデルなどを受け付けなかった | `error.param` を見て該当の項目を外す。同じ本文を送り直さない |
 | 400 `unsupported_parameter` | 送ってはいけない項目 | `temperature`・`max_output_tokens`・system を除去 |
+| 交換で `invalid_grant` | code / verifier / redirect_uri の不一致 | 新しい認可からやり直す |
+| 認可のコールバックが `access_denied`、または付与スコープに `chatgpt.tokens.use.direct` が無い | 利用者がプランの利用を許可しなかった | サインインを失敗にせず、プランを使わない状態にする。API キーを使うか、保存済みの client_id と `prompt=consent` でもう一度許可を求めるかを選ばせる |
 
 ## 後始末
 

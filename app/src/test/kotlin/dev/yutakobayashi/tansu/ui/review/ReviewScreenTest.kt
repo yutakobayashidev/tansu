@@ -1,9 +1,12 @@
 package dev.yutakobayashi.tansu.ui.review
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -47,10 +50,18 @@ class ReviewScreenTest {
   private var analyzeClicks = 0
   private var saveClicks = 0
   private var settingsOpened = 0
+  private val openedUris = mutableListOf<String>()
+  private val uriHandler =
+    object : UriHandler {
+      override fun openUri(uri: String) {
+        openedUris += uri
+      }
+    }
 
   private fun show(initial: ReviewUiState, isSettingsComplete: Boolean = true) {
     state = initial
     composeTestRule.setContent {
+      CompositionLocalProvider(LocalUriHandler provides uriHandler) {
       TansuTheme {
         ReviewScreen(
           title = "card.jpg",
@@ -65,6 +76,7 @@ class ReviewScreenTest {
           },
           onSave = { saveClicks++ },
         )
+      }
       }
     }
   }
@@ -199,11 +211,12 @@ class ReviewScreenTest {
 
   @Test
   fun siwcFailuresShowGuidanceAndOpenSettings() {
-    // AC25。利用上限・プラン未有効・再サインインは、案内と設定を開くボタンを出す。
+    // AC25・#62。設定で直せるか API キーに切り替えられる失敗は、案内と設定を開くボタンを出す。
     val cases =
       listOf(
         AnalysisFailure.UsageLimitReached to R.string.review_failed_usage_limit,
-        AnalysisFailure.PlanUnavailable to R.string.review_failed_plan_unavailable,
+        AnalysisFailure.AccountNotEligible to R.string.review_failed_account_not_eligible,
+        AnalysisFailure.Restricted to R.string.review_failed_restricted,
         AnalysisFailure.ReauthenticationRequired to R.string.review_failed_reauthentication,
       )
     show(ReviewUiState.NotAnalyzed())
@@ -220,11 +233,42 @@ class ReviewScreenTest {
   }
 
   @Test
-  fun failuresFixedOutsideSettingsDoNotShowSettingsButton() {
-    show(ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.RateLimited)))
+  fun usageLimitOpensChatGptUsageSettings() {
+    show(ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.UsageLimitReached)))
 
-    composeTestRule.onNodeWithText(string(R.string.review_failed_rate_limited)).assertIsDisplayed()
-    composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_SETTINGS).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_USAGE).performClick()
+
+    assertEquals(listOf("https://chatgpt.com/settings/usage"), openedUris)
+    assertEquals(0, analyzeClicks)
+  }
+
+  @Test
+  fun onlyUsageLimitShowsChatGptUsageButton() {
+    show(ReviewUiState.NotAnalyzed())
+    for (failure in AnalysisFailure.entries - AnalysisFailure.UsageLimitReached) {
+      state = ReviewUiState.NotAnalyzed(Failure.Analysis(failure))
+
+      composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_USAGE).assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun failuresFixedOutsideSettingsDoNotShowSettingsButton() {
+    // 一時的に使えない（503）は、時間を置いて押し直してもらう。サインインも設定も案内しない。
+    val cases =
+      listOf(
+        AnalysisFailure.RateLimited to R.string.review_failed_rate_limited,
+        AnalysisFailure.TemporarilyUnavailable to R.string.review_failed_temporarily_unavailable,
+      )
+    show(ReviewUiState.NotAnalyzed())
+    for ((failure, message) in cases) {
+      state = ReviewUiState.NotAnalyzed(Failure.Analysis(failure))
+
+      composeTestRule.onNodeWithText(string(message)).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_SETTINGS).assertDoesNotExist()
+      composeTestRule.onNodeWithText(string(R.string.review_retry)).assertIsDisplayed()
+    }
   }
 
   private companion object {
