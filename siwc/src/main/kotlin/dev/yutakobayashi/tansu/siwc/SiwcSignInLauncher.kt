@@ -36,12 +36,41 @@ class SiwcSignInLauncher(
   /** 直近のサインインの結果。プロセスが終了したら `null` に戻る。 */
   val lastResult: StateFlow<SiwcSignInResult?> = _lastResult.asStateFlow()
 
+  private var signOutJob: Job? = null
+  private val _isSigningOut = MutableStateFlow(false)
+  private val _lastSignOutResult = MutableStateFlow<SiwcSignOutResult?>(null)
+
+  /** サインアウト（revoke の再試行を含む）が進行中か。 */
+  val isSigningOut: StateFlow<Boolean> = _isSigningOut.asStateFlow()
+
+  /** 直近のサインアウトの結果。サインインを始めたら `null` に戻る。 */
+  val lastSignOutResult: StateFlow<SiwcSignOutResult?> = _lastSignOutResult.asStateFlow()
+
+  /**
+   * サインアウトする。revoke の再試行に数秒かかるので、画面を閉じても途中で止まらないようプロセスのスコープで行う。
+   * 進行中のサインアウトがあれば何もしない。
+   */
+  fun signOut() {
+    if (signOutJob?.isActive == true) return
+    _isSigningOut.value = true
+    _lastSignOutResult.value = null
+    signOutJob =
+      scope.launch {
+        try {
+          _lastSignOutResult.value = session.signOut()
+        } finally {
+          _isSigningOut.value = false
+        }
+      }
+  }
+
   /** サインインを始める。進行中のものがあれば取り消してから始める。 */
   fun start(activity: Activity) {
     job?.cancel()
     val returnTo = ComponentName(activity, activity.javaClass)
     val activityRef = WeakReference(activity)
     _lastResult.value = null
+    _lastSignOutResult.value = null
     job =
       scope.launch {
         _lastResult.value =

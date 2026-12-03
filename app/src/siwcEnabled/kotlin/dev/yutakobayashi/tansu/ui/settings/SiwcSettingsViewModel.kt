@@ -8,6 +8,7 @@ import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
 import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
+import dev.yutakobayashi.tansu.siwc.SiwcSignOutResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +37,10 @@ data class SiwcSettingsUiState(
   val models: SiwcModelsState = SiwcModelsState.Idle,
   /** サインイン前の説明（同意画面）を出しているか。 */
   val isConsentVisible: Boolean = false,
+  /** サインアウト（ChatGPT 側の revoke を含む）が進行中か。 */
+  val isSigningOut: Boolean = false,
+  /** 直近のサインアウトで、ChatGPT 側の接続の解除を確かめられなかったか。 */
+  val isRevocationUnconfirmed: Boolean = false,
 ) {
   val isSignedIn: Boolean
     get() = authState == SiwcAuthState.SignedIn
@@ -60,7 +65,9 @@ class SiwcSettingsViewModel(
   private val modelPreference: SiwcModelPreference,
   private val accessToken: suspend () -> AccessTokenResult,
   private val listModels: suspend (accessToken: String) -> SiwcModelsResult,
-  private val signOut: suspend () -> Unit,
+  isSigningOut: StateFlow<Boolean>,
+  lastSignOutResult: StateFlow<SiwcSignOutResult?>,
+  private val signOut: () -> Unit,
 ) : ViewModel() {
   private val models = MutableStateFlow<SiwcModelsState>(SiwcModelsState.Idle)
   private val isConsentVisible = MutableStateFlow(false)
@@ -80,6 +87,10 @@ class SiwcSettingsViewModel(
           models = if (state == SiwcAuthState.SignedIn) models else SiwcModelsState.Idle,
           isConsentVisible = consent,
         )
+      }
+      .combine(isSigningOut) { state, signingOut -> state.copy(isSigningOut = signingOut) }
+      .combine(lastSignOutResult) { state, signOutResult ->
+        state.copy(isRevocationUnconfirmed = signOutResult == SiwcSignOutResult.RevocationUnconfirmed)
       }
       .stateIn(
         viewModelScope,
@@ -116,8 +127,9 @@ class SiwcSettingsViewModel(
     startSignIn()
   }
 
+  /** サインアウトは画面の寿命と切り離すため、[signOut] に渡した関数がプロセスのスコープで行う。 */
   fun signOut() {
-    viewModelScope.launch { signOut.invoke() }
+    signOut.invoke()
   }
 
   fun selectModel(slug: String) {
