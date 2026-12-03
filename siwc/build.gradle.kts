@@ -1,5 +1,6 @@
 plugins {
   alias(libs.plugins.android.library)
+  alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -24,6 +25,8 @@ kotlin {
 }
 
 dependencies {
+  // 認証方式と解析クライアントの型（ADR 0007）。
+  api(project(":analysis-core"))
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.browser)
   implementation(libs.kotlinx.coroutines.android)

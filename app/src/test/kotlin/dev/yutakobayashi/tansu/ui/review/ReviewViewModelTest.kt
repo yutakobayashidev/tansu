@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
-import dev.yutakobayashi.tansu.data.analysis.ChatCompletionsAnalysisClient
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
+import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -92,7 +92,7 @@ class ReviewViewModelTest {
   }
 
   private fun viewModel(): ReviewViewModel {
-    val runner = AnalysisRunner(cards, { credentials }, ChatCompletionsAnalysisClient(), ioDispatcher = Dispatchers.IO)
+    val runner = AnalysisRunner(cards, ByoAuthMethod({ credentials }), ioDispatcher = Dispatchers.IO)
     return ReviewViewModel(DOCUMENT, settings, folders, cards, runner)
   }
 

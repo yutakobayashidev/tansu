@@ -7,6 +7,6 @@ import org.junit.Test
 class FlaggedAuthMethodsTest {
   @Test
   fun `BYO だけを登録する`() {
-    assertEquals(listOf("byo"), buildAuthMethodRegistry().methods.map { it.id })
+    assertEquals(listOf("byo"), buildAuthMethodRegistry(ByoAuthMethod({ null })).methods.map { it.id })
   }
 }

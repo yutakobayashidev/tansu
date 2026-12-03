@@ -10,6 +10,12 @@ object Siwc {
   /** 認証方式の識別子。 */
   const val AUTH_METHOD_ID = "siwc"
 
+  /** 解析に使う Responses API。SIWC で使えるのはこの API だけである（実験記録 E1）。 */
+  const val RESPONSES_URL = "https://api.openai.com/v1/responses"
+
+  /** 既定のモデル。E2・E3 で画像入力と `json_schema` が通った slug。 */
+  const val DEFAULT_MODEL = "gpt-6.2-sol"
+
   /** 認可の開始にだけ使う client_id。トークン交換と更新には、コールバックで返る発行済みの値を使う。 */
   internal const val DYNAMIC_CLIENT_ID = "dynamic_agent_client"
 

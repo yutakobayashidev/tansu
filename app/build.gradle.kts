@@ -104,6 +104,8 @@ dependencies {
 
   // Network
   implementation(libs.okhttp)
+  // 解析クライアントの型・スキーマ・指示文（ADR 0007）
+  implementation(project(":analysis-core"))
 
   // Compose
   implementation(libs.androidx.compose.ui)
