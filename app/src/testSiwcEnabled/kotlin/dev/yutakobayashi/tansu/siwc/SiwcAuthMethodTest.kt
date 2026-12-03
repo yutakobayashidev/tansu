@@ -9,6 +9,7 @@ import dev.yutakobayashi.tansu.testing.Sse
 import dev.yutakobayashi.tansu.ui.review.Failure
 import dev.yutakobayashi.tansu.ui.review.FailureGuidance
 import dev.yutakobayashi.tansu.ui.review.guidance
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -50,7 +51,7 @@ class SiwcAuthMethodTest {
 
   private fun method(state: SiwcAuthState, tokens: RotatingTokens = RotatingTokens(ArrayDeque())) =
     SiwcAuthMethod(
-      authState = { state },
+      isReady = MutableStateFlow(state == SiwcAuthState.SignedIn),
       accessToken = { tokens.next() },
       model = { "model-fixture" },
       client = ResponsesAnalysisClient(endpoint = server.url("/v1/responses"), connectTimeoutMillis = 2_000, callTimeoutMillis = 2_000),

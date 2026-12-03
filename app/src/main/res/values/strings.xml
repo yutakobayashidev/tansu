@@ -89,6 +89,9 @@
     <string name="settings_required_action">設定を開く</string>
 
     <string name="settings_title">設定</string>
+    <string name="settings_auth_method_title">認証方式</string>
+    <string name="settings_auth_method_description">解析には選んだ方式だけを使います</string>
+    <string name="settings_auth_method_byo">API キー</string>
     <string name="settings_description">解析に使う OpenAI 互換 API の接続先を設定します。3 項目すべてが必須です。</string>
     <string name="settings_base_url_label">base URL</string>
     <string name="settings_base_url_placeholder">https://api.example.com/v1</string>

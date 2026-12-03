@@ -62,9 +62,12 @@ android {
   }
 
   sourceSets {
-    // 認証方式を登録する配線コードだけを、フラグに応じて切り替える。
+    // 認証方式を登録する配線コードと、その方式の設定画面・文言だけを、フラグに応じて切り替える。
+    val suffix = siwcSourceSet.replaceFirstChar(Char::uppercase)
     getByName("main").kotlin.directories.add("src/$siwcSourceSet/kotlin")
-    getByName("test").kotlin.directories.add("src/test${siwcSourceSet.replaceFirstChar(Char::uppercase)}/kotlin")
+    getByName("main").res.directories.add("src/$siwcSourceSet/res")
+    getByName("test").kotlin.directories.add("src/test$suffix/kotlin")
+    getByName("androidTest").kotlin.directories.add("src/androidTest$suffix/kotlin")
   }
 
   packaging {

@@ -45,10 +45,15 @@ with SIWC, pass the property on the command line; CI builds both ways:
 android-dev gradle -Ptansu.siwc=true assembleDebug testDebugUnitTest lintDebug
 ```
 
-A debug build with SIWC adds `SiwcDebugActivity`, a bare screen for checking
-sign-in, token refresh and sign-out on a device until the settings UI exists.
-It shows the state and the access token expiry, never token or `client_id`
-values. Sign in with a test ChatGPT account:
+With SIWC, the settings screen lets the user choose the auth method (API key
+or ChatGPT sign-in), and analysis uses only the chosen one. The SIWC part of
+that screen and its strings live in `app/src/siwcEnabled/` next to the
+registration code, so a build without the flag shows the BYO settings only.
+
+A debug build with SIWC also adds `SiwcDebugActivity`, a bare screen for
+checking sign-in, token refresh and sign-out on a device. It shows the state
+and the access token expiry, never token or `client_id` values. Sign in with a
+test ChatGPT account:
 
 ```bash
 adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk

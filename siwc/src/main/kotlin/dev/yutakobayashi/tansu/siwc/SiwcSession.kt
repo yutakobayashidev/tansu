@@ -99,6 +99,11 @@ class SiwcSession(
 
   val state: StateFlow<SiwcAuthState> = _state.asStateFlow()
 
+  private val _isSignedIn = MutableStateFlow(_state.value == SiwcAuthState.SignedIn)
+
+  /** [state] が [SiwcAuthState.SignedIn] か。解析に使える状態かを表す。 */
+  val isSignedIn: StateFlow<Boolean> = _isSignedIn.asStateFlow()
+
   /** 保存済みのアクセストークンの期限。サインインしていなければ `null`。 */
   suspend fun accessTokenExpiresAtMillis(): Long? =
     withContext(ioDispatcher) { mutex.withLock { store.read()?.tokens?.expiresAtMillis } }
@@ -114,15 +119,15 @@ class SiwcSession(
     onCallbackReceived: suspend () -> Unit = {},
   ): SiwcSignInResult {
     val previous = _state.value
-    _state.value = SiwcAuthState.SigningIn
+    setState(SiwcAuthState.SigningIn)
     val result =
       try {
         runSignIn(openAuthorization, onCallbackReceived)
       } finally {
         // キャンセルされても SigningIn のまま残さない。
-        if (_state.value == SiwcAuthState.SigningIn) _state.value = previous
+        if (_state.value == SiwcAuthState.SigningIn) setState(previous)
       }
-    if (result is SiwcSignInResult.Success) _state.value = SiwcAuthState.SignedIn
+    if (result is SiwcSignInResult.Success) setState(SiwcAuthState.SignedIn)
     return result
   }
 
@@ -244,7 +249,12 @@ class SiwcSession(
   }
 
   private fun publish(credentials: SiwcCredentials?) {
-    if (_state.value != SiwcAuthState.SigningIn) _state.value = credentials.toState()
+    if (_state.value != SiwcAuthState.SigningIn) setState(credentials.toState())
+  }
+
+  private fun setState(state: SiwcAuthState) {
+    _state.value = state
+    _isSignedIn.value = state == SiwcAuthState.SignedIn
   }
 
   private fun TokenResponse.toTokens(previousRefreshToken: String?, scope: String?): SiwcTokens =

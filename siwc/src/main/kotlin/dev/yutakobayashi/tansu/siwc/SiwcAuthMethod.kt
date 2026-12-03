@@ -4,6 +4,8 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisClient
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientResult
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.auth.AuthMethod
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * ChatGPT アカウントでサインインして接続する方式。
@@ -14,7 +16,8 @@ import dev.yutakobayashi.tansu.data.auth.AuthMethod
  * [rejectAccessToken] に渡し、再サインインが要る状態にする。設定画面のサインイン状態を、解析の失敗の案内と揃えるため。
  */
 class SiwcAuthMethod(
-  private val authState: () -> SiwcAuthState,
+  /** サインイン済みか。[SiwcSession.isSignedIn] を渡す。 */
+  override val isReady: StateFlow<Boolean>,
   private val accessToken: suspend () -> AccessTokenResult,
   private val model: suspend () -> String = { Siwc.DEFAULT_MODEL },
   private val client: ResponsesAnalysisClient = ResponsesAnalysisClient(),
@@ -24,12 +27,12 @@ class SiwcAuthMethod(
     session: SiwcSession,
     model: suspend () -> String = { Siwc.DEFAULT_MODEL },
     client: ResponsesAnalysisClient = ResponsesAnalysisClient(),
-  ) : this({ session.state.value }, { session.accessToken() }, model, client, session::rejectAccessToken)
+  ) : this(session.isSignedIn, { session.accessToken() }, model, client, session::rejectAccessToken)
 
   override val id: String = Siwc.AUTH_METHOD_ID
 
   override suspend fun analysisClient(): AnalysisClient? {
-    if (authState() != SiwcAuthState.SignedIn) return null
+    if (!isReady.value) return null
     val model = model()
     return AnalysisClient { image ->
       when (val token = accessToken()) {
@@ -47,7 +50,7 @@ class SiwcAuthMethod(
   }
 
   companion object {
-    /** サインインしていない状態で固定した方式。サインインの画面をまだ配線していないビルドで登録する。 */
-    fun signedOut(): SiwcAuthMethod = SiwcAuthMethod({ SiwcAuthState.SignedOut }, { AccessTokenResult.SignedOut })
+    /** サインインしていない状態で固定した方式。テストで使う。 */
+    fun signedOut(): SiwcAuthMethod = SiwcAuthMethod(MutableStateFlow(false), { AccessTokenResult.SignedOut })
   }
 }

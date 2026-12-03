@@ -7,18 +7,14 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisRunResult
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
-import dev.yutakobayashi.tansu.data.settings.ByoSettingsSummary
 import dev.yutakobayashi.tansu.domain.Analysis
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** レビュー画面の状態。画像は固定し、解析の進み具合に応じて下半分だけが変わる。 */
@@ -67,16 +63,14 @@ sealed interface Failure {
  */
 class ReviewViewModel(
   private val documentUri: String,
-  private val settings: StateFlow<ByoSettingsSummary>,
+  /** 選んだ認証方式が解析に使える状態か。`AuthMethodSelection.isReady` を渡す。 */
+  private val isAnalysisReady: StateFlow<Boolean>,
   private val folders: FolderRepository,
   private val cards: CardRepository,
   private val runner: AnalysisRunner,
 ) : ViewModel() {
-  /** 解析に必要な設定が揃っているか。揃っていなければ解析ボタンを無効にする（AC13）。 */
-  val isSettingsComplete: StateFlow<Boolean> =
-    settings
-      .map { it.isComplete }
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settings.value.isComplete)
+  /** 選んだ認証方式が解析に使える状態か。使えなければ解析ボタンを無効にする（AC13）。 */
+  val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
 
   private val _state = MutableStateFlow<ReviewUiState>(ReviewUiState.Loading)
   val state: StateFlow<ReviewUiState> = _state.asStateFlow()
@@ -102,7 +96,7 @@ class ReviewViewModel(
 
   /** 画像を取り込み、解析を 1 回実行する。解析前か失敗後でなければ何もしない。 */
   fun analyze() {
-    if (_state.value !is ReviewUiState.NotAnalyzed || !settings.value.isComplete) return
+    if (_state.value !is ReviewUiState.NotAnalyzed || !isAnalysisReady.value) return
     _state.value = ReviewUiState.Analyzing
     viewModelScope.launch {
       val analysis =

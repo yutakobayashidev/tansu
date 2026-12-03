@@ -69,6 +69,7 @@ class SiwcSessionTest {
 
     assertEquals(SiwcSignInResult.Success, result)
     assertEquals(SiwcAuthState.SignedIn, session.state.value)
+    assertTrue(session.isSignedIn.value)
     val form = formOf(tokenServer.takeRequest().body.readUtf8())
     assertEquals("authorization_code", form["grant_type"])
     assertEquals(ISSUED_CLIENT_ID, form["client_id"])
@@ -209,6 +210,7 @@ class SiwcSessionTest {
 
     assertEquals(AccessTokenResult.ReauthRequired, result)
     assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
+    assertFalse(session.isSignedIn.value)
     assertNull(store.stored!!.tokens)
     assertEquals(ISSUED_CLIENT_ID, store.stored!!.clientId)
     assertEquals(AccessTokenResult.ReauthRequired, session.accessToken())
@@ -276,11 +278,13 @@ class SiwcSessionTest {
   fun `サインアウトでトークンと client_id を消す`() = runBlocking {
     store.stored = signedIn(expiresAt = now + 3_600_000)
     val session = session()
+    assertTrue(session.isSignedIn.value)
 
     session.signOut()
 
     assertNull(store.stored)
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
+    assertFalse(session.isSignedIn.value)
     assertEquals(AccessTokenResult.SignedOut, session.accessToken())
   }
 

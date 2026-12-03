@@ -4,15 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.yutakobayashi.tansu.data.folder.FolderListing
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
-import dev.yutakobayashi.tansu.data.settings.ByoSettingsSummary
 import dev.yutakobayashi.tansu.domain.FolderImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** ホーム画面に出すフォルダの状態。 */
@@ -30,14 +26,12 @@ sealed interface FolderUiState {
 }
 
 class HomeViewModel(
-  settings: StateFlow<ByoSettingsSummary>,
+  /** 選んだ認証方式が解析に使える状態か。`AuthMethodSelection.isReady` を渡す。 */
+  isAnalysisReady: StateFlow<Boolean>,
   private val folders: FolderRepository,
 ) : ViewModel() {
-  /** 解析に必要な設定が揃っているか。揃っていなければ解析へ進めない（AC13）。 */
-  val isSettingsComplete: StateFlow<Boolean> =
-    settings
-      .map { it.isComplete }
-      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settings.value.isComplete)
+  /** 選んだ認証方式が解析に使える状態か。使えなければ設定へ誘導する（AC13）。 */
+  val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
 
   private val _folder = MutableStateFlow<FolderUiState>(FolderUiState.Loading)
   val folder: StateFlow<FolderUiState> = _folder.asStateFlow()

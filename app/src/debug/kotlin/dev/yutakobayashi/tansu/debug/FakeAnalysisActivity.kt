@@ -13,6 +13,7 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisClientProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientResult
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.ReadCard
+import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import kotlinx.coroutines.launch
 
 /**
@@ -70,6 +71,8 @@ class FakeAnalysisActivity : ComponentActivity() {
     if (!settings.summary.value.isComplete) {
       settings.save(baseUrl = "https://api.example.invalid/v1", model = "fake-model", apiKey = "sk-fake")
     }
+    // SIWC を選んでいてもレビュー画面の解析ボタンを押せるよう、設定を済ませた BYO を選ぶ。
+    container.authMethodSelection.select(ByoAuthMethod.ID)
     container.analysisClientOverride = AnalysisClientProvider { AnalysisClient { analysisResult } }
   }
 

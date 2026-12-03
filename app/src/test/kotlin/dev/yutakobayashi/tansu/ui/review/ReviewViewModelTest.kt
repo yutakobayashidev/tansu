@@ -15,7 +15,6 @@ import dev.yutakobayashi.tansu.data.folder.FakeFolderAccess
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
 import dev.yutakobayashi.tansu.data.settings.AnalysisCredentials
-import dev.yutakobayashi.tansu.data.settings.ByoSettingsSummary
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Attention
 import dev.yutakobayashi.tansu.domain.ContentHash
@@ -59,7 +58,8 @@ class ReviewViewModelTest {
   private val context: Context = ApplicationProvider.getApplicationContext()
   private val imageDirectory = File(context.filesDir, "source-images")
   private val access = FakeFolderAccess()
-  private val settings = MutableStateFlow(COMPLETE)
+  /** 選んだ認証方式が解析に使える状態か。 */
+  private val isAnalysisReady = MutableStateFlow(true)
   private var credentials: AnalysisCredentials? = null
 
   private lateinit var database: TansuDatabase
@@ -92,8 +92,8 @@ class ReviewViewModelTest {
   }
 
   private fun viewModel(): ReviewViewModel {
-    val runner = AnalysisRunner(cards, ByoAuthMethod({ credentials }), ioDispatcher = Dispatchers.IO)
-    return ReviewViewModel(DOCUMENT, settings, folders, cards, runner)
+    val runner = AnalysisRunner(cards, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
+    return ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, runner)
   }
 
   @Test
@@ -205,7 +205,7 @@ class ReviewViewModelTest {
   @Test
   fun incompleteSettingsBlockAnalysis() = runBlocking {
     // AC13
-    settings.value = ByoSettingsSummary.Empty
+    isAnalysisReady.value = false
     val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
 
     viewModel.analyze()
@@ -285,6 +285,5 @@ class ReviewViewModelTest {
     val IMAGE = pngBytes(40, 25)
     val HASH =
       ContentHash(MessageDigest.getInstance("SHA-256").digest(IMAGE).joinToString("") { "%02x".format(it) })
-    val COMPLETE = ByoSettingsSummary(baseUrl = "https://api.example.com/v1", model = "m", hasApiKey = true)
   }
 }

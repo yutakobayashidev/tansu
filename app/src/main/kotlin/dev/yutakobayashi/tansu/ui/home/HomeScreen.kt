@@ -57,6 +57,8 @@ import dev.yutakobayashi.tansu.appContainer
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import dev.yutakobayashi.tansu.ui.export.ExportAction
+import dev.yutakobayashi.tansu.ui.settings.LocalSelectedAuthMethod
+import dev.yutakobayashi.tansu.ui.settings.settingsRequiredBody
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import kotlinx.coroutines.Dispatchers
 
@@ -72,7 +74,7 @@ fun HomeScreen(
 ) {
   val container = LocalContext.current.appContainer
   val viewModel: HomeViewModel = viewModel {
-    HomeViewModel(container.byoSettingsRepository.summary, container.folderRepository)
+    HomeViewModel(container.authMethodSelection.isReady, container.folderRepository)
   }
   val isSettingsComplete by viewModel.isSettingsComplete.collectAsStateWithLifecycle()
   val folder by viewModel.folder.collectAsStateWithLifecycle()
@@ -157,7 +159,7 @@ fun SettingsRequiredNotice(onOpenSettings: () -> Unit, modifier: Modifier = Modi
   ) {
     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(stringResource(R.string.settings_required_title), style = MaterialTheme.typography.titleMedium)
-      Text(stringResource(R.string.settings_required_body), style = MaterialTheme.typography.bodyMedium)
+      Text(settingsRequiredBody(LocalSelectedAuthMethod.current), style = MaterialTheme.typography.bodyMedium)
       OutlinedButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_required_action)) }
     }
   }
