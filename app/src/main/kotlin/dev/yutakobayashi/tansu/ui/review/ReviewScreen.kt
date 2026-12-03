@@ -85,7 +85,7 @@ fun ReviewScreen(
   val viewModel: ReviewViewModel = viewModel {
     ReviewViewModel(
       documentUri = documentUri,
-      settings = container.byoSettingsRepository.summary,
+      isAnalysisReady = container.authMethodSelection.isReady,
       folders = container.folderRepository,
       cards = container.cardRepository,
       runner = container.analysisRunner,

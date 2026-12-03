@@ -1,0 +1,141 @@
+package dev.yutakobayashi.tansu.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.yutakobayashi.tansu.siwc.AccessTokenResult
+import dev.yutakobayashi.tansu.siwc.SiwcAuthState
+import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
+import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcSignInError
+import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** モデル一覧の取得状態。 */
+sealed interface SiwcModelsState {
+  /** サインインしていないので取得しない。 */
+  data object Idle : SiwcModelsState
+
+  data object Loading : SiwcModelsState
+
+  data class Loaded(val slugs: List<String>) : SiwcModelsState
+
+  data object Failed : SiwcModelsState
+}
+
+data class SiwcSettingsUiState(
+  val authState: SiwcAuthState = SiwcAuthState.SignedOut,
+  /** 直近のサインインが失敗した理由。成功した、または試していなければ `null`。 */
+  val signInError: SiwcSignInError? = null,
+  val model: String = "",
+  val models: SiwcModelsState = SiwcModelsState.Idle,
+  /** サインイン前の説明（同意画面）を出しているか。 */
+  val isConsentVisible: Boolean = false,
+) {
+  val isSignedIn: Boolean
+    get() = authState == SiwcAuthState.SignedIn
+
+  /** 選択肢に出すモデル。一覧に無くても選択中のモデルは残す。 */
+  val modelOptions: List<String>
+    get() {
+      val loaded = (models as? SiwcModelsState.Loaded)?.slugs.orEmpty()
+      return if (model.isEmpty() || model in loaded) loaded else listOf(model) + loaded
+    }
+}
+
+/**
+ * ChatGPT でサインインする方式の設定。サインイン状態の表示、サインイン・サインアウト、モデルの選択を扱う。
+ *
+ * サインインそのもの（ブラウザを開いてコールバックを待つ処理）は画面の寿命と切り離すため、
+ * [startSignIn] に渡した関数がプロセスのスコープで行う。
+ */
+class SiwcSettingsViewModel(
+  authState: StateFlow<SiwcAuthState>,
+  lastSignInResult: StateFlow<SiwcSignInResult?>,
+  private val modelPreference: SiwcModelPreference,
+  private val accessToken: suspend () -> AccessTokenResult,
+  private val listModels: suspend (accessToken: String) -> SiwcModelsResult,
+  private val signOut: suspend () -> Unit,
+) : ViewModel() {
+  private val models = MutableStateFlow<SiwcModelsState>(SiwcModelsState.Idle)
+  private val isConsentVisible = MutableStateFlow(false)
+  private var loading: Job? = null
+
+  val uiState: StateFlow<SiwcSettingsUiState> =
+    combine(authState, lastSignInResult, modelPreference.model, models, isConsentVisible) {
+        state,
+        result,
+        model,
+        models,
+        consent ->
+        SiwcSettingsUiState(
+          authState = state,
+          signInError = (result as? SiwcSignInResult.Failure)?.error,
+          model = model,
+          models = if (state == SiwcAuthState.SignedIn) models else SiwcModelsState.Idle,
+          isConsentVisible = consent,
+        )
+      }
+      .stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        SiwcSettingsUiState(authState = authState.value, model = modelPreference.model.value),
+      )
+
+  init {
+    // サインインするたびに一覧を取り直す。サインアウトしたら捨てる。
+    viewModelScope.launch {
+      authState.collect { state ->
+        if (state == SiwcAuthState.SignedIn) {
+          if (models.value == SiwcModelsState.Idle) reloadModels()
+        } else {
+          loading?.cancel()
+          models.value = SiwcModelsState.Idle
+        }
+      }
+    }
+  }
+
+  /** サインインの前に、名刺画像の送り先と利用枠の説明を出す。 */
+  fun requestSignIn() {
+    isConsentVisible.value = true
+  }
+
+  fun dismissConsent() {
+    isConsentVisible.value = false
+  }
+
+  /** 説明に同意したら、[startSignIn] でサインインを始める。 */
+  fun acceptConsent(startSignIn: () -> Unit) {
+    isConsentVisible.value = false
+    startSignIn()
+  }
+
+  fun signOut() {
+    viewModelScope.launch { signOut.invoke() }
+  }
+
+  fun selectModel(slug: String) {
+    if (slug.isNotBlank()) modelPreference.select(slug)
+  }
+
+  /** モデル一覧を 1 回だけ取得する。自動では再試行しない。 */
+  fun reloadModels() {
+    loading?.cancel()
+    models.value = SiwcModelsState.Loading
+    loading =
+      viewModelScope.launch {
+        val token = accessToken() as? AccessTokenResult.Available
+        models.value =
+          when (val result = token?.let { listModels(it.accessToken) }) {
+            is SiwcModelsResult.Success -> SiwcModelsState.Loaded(result.slugs)
+            else -> SiwcModelsState.Failed
+          }
+      }
+  }
+}

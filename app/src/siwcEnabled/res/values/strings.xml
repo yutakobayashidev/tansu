@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- `tansu.siwc=true` のビルドだけに入る文言。フラグ無効のビルドには SIWC の文言を入れない（ADR 0001・0006）。 -->
+<resources>
+    <string name="siwc_auth_method_label">ChatGPT でサインイン</string>
+    <string name="siwc_settings_required_body">解析には、ChatGPT でのサインインが必要です。設定画面でサインインすると解析できるようになります。</string>
+
+    <string name="siwc_settings_description">ChatGPT のアカウントでサインインし、プランの利用枠で名刺画像を解析します。</string>
+    <string name="siwc_status_signed_in">サインイン済み</string>
+    <string name="siwc_status_signed_out">サインインしていません</string>
+    <string name="siwc_status_signing_in">ブラウザでサインインしています…</string>
+    <string name="siwc_status_reauth_required">サインインの期限が切れました。もう一度サインインしてください</string>
+    <string name="siwc_sign_in">サインイン</string>
+    <string name="siwc_sign_out">サインアウト</string>
+
+    <string name="siwc_model_label">モデル</string>
+    <string name="siwc_model_help">画像を読めるモデルから選びます</string>
+    <string name="siwc_model_requires_sign_in">サインインするとモデルを選べます</string>
+    <string name="siwc_model_loading">モデルの一覧を取得しています…</string>
+    <string name="siwc_model_load_failed">モデルの一覧を取得できませんでした。選択中のモデルで解析します</string>
+    <string name="siwc_model_reload">一覧を再取得</string>
+
+    <string name="siwc_consent_title">ChatGPT でサインインする前に</string>
+    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは tansu に渡りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用上限に達すると、上限が戻るまで解析できません。\n\nサインアウトすると、端末に保存したトークンを消します。</string>
+    <string name="siwc_consent_accept">同意してサインイン</string>
+    <string name="siwc_consent_cancel">キャンセル</string>
+
+    <string name="siwc_error_insufficient_scope">このアカウントのプランでは、API を使う権限が付与されませんでした</string>
+    <string name="siwc_error_browser_unavailable">ブラウザを開けませんでした</string>
+    <string name="siwc_error_timed_out">サインインが時間内に完了しませんでした。もう一度お試しください</string>
+    <string name="siwc_error_network">接続できませんでした。ネットワークを確認してください</string>
+    <string name="siwc_error_denied">サインインが拒否されました</string>
+    <string name="siwc_error_generic">サインインできませんでした。もう一度お試しください</string>
+</resources>

@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -68,7 +69,7 @@ class AnalysisRunnerTest {
     imageDirectory.deleteRecursively()
   }
 
-  private fun runner() = AnalysisRunner(repository, ByoAuthMethod({ credentials }), ioDispatcher = Dispatchers.IO)
+  private fun runner() = AnalysisRunner(repository, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
 
   private fun runner(client: AnalysisClient) =
     AnalysisRunner(repository, { credentials?.let { client } }, ioDispatcher = Dispatchers.IO)

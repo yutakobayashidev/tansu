@@ -1,12 +1,36 @@
 package dev.yutakobayashi.tansu.data.auth
 
+import android.content.Context
+import dev.yutakobayashi.tansu.siwc.SharedPreferencesSiwcModelStore
 import dev.yutakobayashi.tansu.siwc.SiwcAuthMethod
+import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
+import dev.yutakobayashi.tansu.siwc.SiwcModelsClient
+import dev.yutakobayashi.tansu.siwc.SiwcSignInLauncher
 
-/**
- * `tansu.siwc=true` のビルドに入る。SIWC モジュールの認証方式を登録する。
- *
- * 認証方式を選ぶ画面がまだ無いので、サインインしていない状態で登録する。解析クライアントは返さない。
- */
-internal fun registerFlaggedAuthMethods(registry: AuthMethodRegistry) {
-  registry.register(SiwcAuthMethod.signedOut())
+/** `tansu.siwc=true` のビルドに入る。SIWC モジュールの認証方式を登録する。 */
+internal fun registerFlaggedAuthMethods(registry: AuthMethodRegistry, context: Context) {
+  val siwc = SiwcDependencies.get(context)
+  registry.register(SiwcAuthMethod(siwc.launcher.session, model = { siwc.modelPreference.model.value }))
+}
+
+/** 認証方式の登録と設定画面で共有する、SIWC の依存。プロセスで 1 つだけ作る。 */
+internal class SiwcDependencies private constructor(context: Context) {
+  /** サインインの開始と、保存済みのトークンを持つセッション。 */
+  val launcher: SiwcSignInLauncher = SiwcSignInLauncher.get(context)
+
+  val modelPreference: SiwcModelPreference =
+    SiwcModelPreference(
+      SharedPreferencesSiwcModelStore(
+        context.applicationContext.getSharedPreferences(SharedPreferencesSiwcModelStore.FILE_NAME, Context.MODE_PRIVATE)
+      )
+    )
+
+  val modelsClient: SiwcModelsClient = SiwcModelsClient()
+
+  companion object {
+    @Volatile private var instance: SiwcDependencies? = null
+
+    fun get(context: Context): SiwcDependencies =
+      instance ?: synchronized(this) { instance ?: SiwcDependencies(context).also { instance = it } }
+  }
 }

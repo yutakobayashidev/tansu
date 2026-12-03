@@ -4,8 +4,9 @@ import android.app.Application
 import android.content.Context
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
-import dev.yutakobayashi.tansu.data.auth.AuthMethodRegistry
+import dev.yutakobayashi.tansu.data.auth.AuthMethodSelection
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
+import dev.yutakobayashi.tansu.data.auth.SharedPreferencesAuthMethodSelectionStore
 import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
@@ -22,7 +23,9 @@ import dev.yutakobayashi.tansu.data.settings.SharedPreferencesByoSettingsStore
 import dev.yutakobayashi.tansu.export.CardExporter
 import dev.yutakobayashi.tansu.ui.detail.CopiedImages
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class TansuApplication : Application() {
   val container: AppContainer by lazy { AppContainer(this) }
@@ -41,10 +44,24 @@ class AppContainer(context: Context) {
     )
   }
 
-  val byoAuthMethod: ByoAuthMethod by lazy { ByoAuthMethod(byoSettingsRepository) }
+  /** アプリのプロセスと同じ寿命で動かす処理のスコープ。 */
+  private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-  /** このビルドで選べる認証方式。SIWC は `tansu.siwc=true` のビルドだけに入る。 */
-  val authMethods: AuthMethodRegistry by lazy { buildAuthMethodRegistry(byoAuthMethod) }
+  private val byoAuthMethod: ByoAuthMethod by lazy {
+    ByoAuthMethod(byoSettingsRepository, byoSettingsRepository.isComplete)
+  }
+
+  /** 選んだ認証方式。選べる方式は BYO と、`tansu.siwc=true` のビルドだけに入る SIWC。 */
+  val authMethodSelection: AuthMethodSelection by lazy {
+    AuthMethodSelection(
+      registry = buildAuthMethodRegistry(byoAuthMethod, context),
+      store =
+        SharedPreferencesAuthMethodSelectionStore(
+          context.getSharedPreferences(SharedPreferencesAuthMethodSelectionStore.FILE_NAME, Context.MODE_PRIVATE)
+        ),
+      scope = appScope,
+    )
+  }
 
   val connectionChecker: ConnectionChecker by lazy {
     ModelsEndpointConnectionChecker(byoSettingsRepository, Dispatchers.IO)
@@ -65,7 +82,7 @@ class AppContainer(context: Context) {
   /**
    * 解析クライアントを返す認証方式の差し替え。debug ビルドの E2E で、HTTP を使わない偽物を入れる。
    *
-   * `null` なら設定済みの認証方式を使う。認証方式を選ぶ設定はまだ無いので、BYO を使う。
+   * `null` なら選んだ認証方式を使う。
    * [analysisRunner] は解析のたびにこの値を読むので、差し替えた後に始めた解析から新しい値を使う。
    */
   @Volatile var analysisClientOverride: AnalysisClientProvider? = null
@@ -73,7 +90,7 @@ class AppContainer(context: Context) {
   val analysisRunner: AnalysisRunner by lazy {
     AnalysisRunner(
       repository = cardRepository,
-      clientProvider = { (analysisClientOverride ?: byoAuthMethod).analysisClient() },
+      clientProvider = { (analysisClientOverride ?: authMethodSelection).analysisClient() },
       ioDispatcher = Dispatchers.IO,
     )
   }
