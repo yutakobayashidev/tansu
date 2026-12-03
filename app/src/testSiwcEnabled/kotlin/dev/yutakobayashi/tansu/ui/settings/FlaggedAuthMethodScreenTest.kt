@@ -33,8 +33,16 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** `tansu.siwc=true` のビルドだけで走る。認証方式の登録は実際の配線を使う。 */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// 一般的なスマホの画面。Robolectric の既定（320x470dp）では画面外になる要素がある。
+@Config(qualifiers = "w411dp-h914dp-xxhdpi")
 class FlaggedAuthMethodScreenTest {
 
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
