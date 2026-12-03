@@ -40,6 +40,12 @@ sealed interface SiwcSignInError {
   /** コード・verifier・redirect_uri の不一致や期限切れ。新しい認可からやり直す。 */
   data object InvalidGrant : SiwcSignInError
 
+  /** ID トークンが無い、または署名・`iss`・`aud`・`exp`・`nonce` などの検証を通らなかった。 */
+  data class InvalidIdToken(val reason: IdTokenRejection) : SiwcSignInError
+
+  /** 保存済みのアカウントと、新しい ID トークンの `sub` が一致しない。別のアカウントを使うにはサインアウトしてからやり直す。 */
+  data object AccountMismatch : SiwcSignInError
+
   /** 付与スコープに `chatgpt.tokens.use.direct` が無い。プランで API を呼べない。 */
   data object InsufficientScope : SiwcSignInError
 
@@ -85,11 +91,15 @@ sealed interface AccessTokenResult {
  * 認可は `dynamic_agent_client` で始め、コールバックで返った発行済みの client_id を保存して交換と更新に使う。
  * 認可ごとの使い捨ての値（verifier・state・nonce）はメモリにだけ置くので、承認中にプロセスが終了したら
  * その認可は完了できない。その場合も保存済みの状態は変わらず、利用者は最初からやり直せる。
+ *
+ * コードを交換したら、ID トークンを検証し、保存済みのアカウントと `sub` が一致するかを確かめてから保存する。
+ * どれかが通らなければ何も保存しない。
  */
 class SiwcSession(
   private val store: SiwcCredentialStore,
   private val tokenClient: SiwcTokenClient = SiwcTokenClient(),
   private val endpoints: SiwcEndpoints = SiwcEndpoints.Default,
+  private val idTokenVerifier: SiwcIdTokenVerifier = SiwcIdTokenVerifier(endpoints.discoveryUrl),
   private val clock: () -> Long = System::currentTimeMillis,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val callbackTimeoutMillis: Long = DEFAULT_CALLBACK_TIMEOUT_MILLIS,
@@ -176,10 +186,34 @@ class SiwcSession(
             is TokenResult.ServerError -> return@withLock failure(SiwcSignInError.ServerError(exchanged.statusCode))
             TokenResult.NetworkError -> return@withLock failure(SiwcSignInError.NetworkError)
           }
+        val idToken =
+          response.idToken
+            ?: return@withLock failure(SiwcSignInError.InvalidIdToken(IdTokenRejection.Missing))
+        val identity =
+          when (val verified = idTokenVerifier.verify(idToken, clientId, request.nonce, clock())) {
+            is IdTokenVerification.Verified -> verified.identity
+            is IdTokenVerification.Rejected -> return@withLock failure(SiwcSignInError.InvalidIdToken(verified.reason))
+            is IdTokenVerification.ServerError -> return@withLock failure(SiwcSignInError.ServerError(verified.statusCode))
+            IdTokenVerification.NetworkError -> return@withLock failure(SiwcSignInError.NetworkError)
+          }
+        // 既存のアカウントで再サインインしたときは、別のアカウントの資格情報で置き換えない。
+        val previousAccount = store.read()?.account
+        if (
+          previousAccount != null &&
+            (previousAccount.issuer != identity.issuer || previousAccount.subject != identity.subject)
+        ) {
+          return@withLock failure(SiwcSignInError.AccountMismatch)
+        }
         // トークン応答に scope が無ければ、コールバックで返った付与スコープを使う。
         val scope = response.scope ?: callback["scope"]
         if (!hasRequiredScope(scope)) return@withLock failure(SiwcSignInError.InsufficientScope)
-        store.write(SiwcCredentials(clientId, response.toTokens(previousRefreshToken = null, scope = scope)))
+        store.write(
+          SiwcCredentials(
+            clientId = clientId,
+            tokens = response.toTokens(previousRefreshToken = null, scope = scope),
+            account = SiwcAccount(identity.issuer, identity.subject, identity.email, idToken),
+          )
+        )
         SiwcSignInResult.Success
       }
     }
@@ -230,7 +264,7 @@ class SiwcSession(
     }
   }
 
-  /** 保存したトークンと発行済みの client_id を消す。 */
+  /** 保存したトークン・発行済みの client_id・アカウントを消す。以後は別のアカウントでサインインできる。 */
   suspend fun signOut() {
     withContext(ioDispatcher) {
       mutex.withLock {
@@ -240,7 +274,10 @@ class SiwcSession(
     }
   }
 
-  /** トークンだけを消し、client_id は再サインインのコールバックに無い場合に備えて残す。 */
+  /**
+   * トークンだけを消す。client_id は再サインインのコールバックに無い場合に備えて残し、
+   * アカウントは再サインインで同じアカウントかを確かめるために残す。
+   */
   private fun requireReauth(stored: SiwcCredentials): AccessTokenResult {
     val updated = stored.copy(tokens = null)
     store.write(updated)
