@@ -7,7 +7,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.yutakobayashi.tansu.ui.settings.LocalSelectedAuthMethod
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,8 +19,12 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
 
     enableEdgeToEdge()
+    val selectedAuthMethod = appContainer.authMethodSelection.selectedId
     setContent {
-      TansuTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+      val authMethod by selectedAuthMethod.collectAsStateWithLifecycle()
+      CompositionLocalProvider(LocalSelectedAuthMethod provides authMethod) {
+        TansuTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+      }
     }
   }
 }

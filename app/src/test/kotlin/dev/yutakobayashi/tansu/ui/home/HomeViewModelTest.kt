@@ -10,7 +10,6 @@ import dev.yutakobayashi.tansu.data.folder.FakeDocument
 import dev.yutakobayashi.tansu.data.folder.FakeFolderAccess
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
-import dev.yutakobayashi.tansu.data.settings.ByoSettingsSummary
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +52,7 @@ class HomeViewModelTest {
       io,
     )
     val folders = FolderRepository(InMemoryFolderStore(), access, database, cards, io)
-    viewModel = HomeViewModel(MutableStateFlow(ByoSettingsSummary(baseUrl = "", model = "", hasApiKey = false)), folders)
+    viewModel = HomeViewModel(MutableStateFlow(false), folders)
   }
 
   @After

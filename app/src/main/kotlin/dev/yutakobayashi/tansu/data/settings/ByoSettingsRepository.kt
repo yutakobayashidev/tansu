@@ -20,6 +20,11 @@ class ByoSettingsRepository(
 
   val summary: StateFlow<ByoSettingsSummary> = _summary.asStateFlow()
 
+  private val _isComplete = MutableStateFlow(_summary.value.isComplete)
+
+  /** [summary] の [ByoSettingsSummary.isComplete]。BYO の認証方式が解析に使えるかを表す。 */
+  val isComplete: StateFlow<Boolean> = _isComplete.asStateFlow()
+
   /**
    * 設定を検査して保存する。`apiKey` が空なら保存済みの API キーを残す。
    *
@@ -40,7 +45,7 @@ class ByoSettingsRepository(
           }
         val stored = StoredByoSettings(normalizedUrl, trimmedModel, encryptedKey)
         store.write(stored)
-        _summary.value = stored.toSummary()
+        publish(stored.toSummary())
         null
       }
     }
@@ -58,12 +63,17 @@ class ByoSettingsRepository(
               // 鍵が失われた（端末の初期化やバックアップ復元など）暗号文は二度と復号できない。
               // 残しておくと設定済みに見えるので消し、再入力へ誘導する。
               store.clearApiKey()
-              _summary.value = store.read().toSummary()
+              publish(store.read().toSummary())
               return@withLock null
             }
         AnalysisCredentials(baseUrl = baseUrl, model = stored.model, apiKey = apiKey)
       }
     }
+
+  private fun publish(summary: ByoSettingsSummary) {
+    _summary.value = summary
+    _isComplete.value = summary.isComplete
+  }
 
   private fun StoredByoSettings?.toSummary(): ByoSettingsSummary =
     if (this == null) {

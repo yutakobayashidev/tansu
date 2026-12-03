@@ -1,11 +1,17 @@
 package dev.yutakobayashi.tansu.ui.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import dev.yutakobayashi.tansu.R
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import org.junit.Rule
@@ -48,5 +54,44 @@ class SettingsScreenTest {
     composeTestRule
       .onNodeWithText(composeTestRule.activity.getString(R.string.settings_check_unauthorized, 401))
       .assertExists()
+  }
+
+  @Test
+  fun singleAuthMethod_hidesChoice() {
+    setContent(SettingsUiState())
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.AUTH_METHOD).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(SettingsTestTags.BASE_URL).assertExists()
+  }
+
+  @Test
+  fun otherAuthMethodSelected_showsItsSettingsInsteadOfByo() {
+    var selected by mutableStateOf("byo")
+    composeTestRule.setContent {
+      TansuTheme {
+        SettingsScreen(
+          uiState = SettingsUiState(),
+          onBack = {},
+          onBaseUrlChange = {},
+          onModelChange = {},
+          onApiKeyChange = {},
+          onSave = {},
+          onCheckConnection = {},
+          authMethods = listOf("byo", "other"),
+          selectedAuthMethod = selected,
+          onSelectAuthMethod = { selected = it },
+          methodSettings = { id -> Text("settings of $id") },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.AUTH_METHOD).assertExists()
+    composeTestRule.onNodeWithTag(SettingsTestTags.BASE_URL).assertExists()
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.authMethodOption("other")).performClick()
+
+    composeTestRule.onNodeWithTag(SettingsTestTags.authMethodOption("other")).assertIsSelected()
+    composeTestRule.onNodeWithText("settings of other").assertExists()
+    composeTestRule.onNodeWithTag(SettingsTestTags.BASE_URL).assertDoesNotExist()
   }
 }
