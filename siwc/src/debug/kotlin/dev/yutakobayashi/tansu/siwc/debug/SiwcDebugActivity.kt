@@ -46,18 +46,21 @@ class SiwcDebugActivity : Activity() {
         addView(detail)
         addView(button("サインイン") { launcher.start(this@SiwcDebugActivity) })
         addView(button("トークンを更新") { refresh() })
-        addView(button("サインアウト") { scope.launch { launcher.session.signOut() } })
+        addView(button("サインアウト") { launcher.signOut() })
       }
     setContentView(root)
 
     scope.launch {
-      combine(launcher.session.state, launcher.lastResult, ::Pair).collect { (state, result) ->
+      combine(launcher.session.state, launcher.lastResult, launcher.lastSignOutResult, ::Triple).collect {
+        (state, result, signOutResult) ->
         status.text = "状態: ${state.javaClass.simpleName}"
         val expiresAt = launcher.session.accessTokenExpiresAtMillis()
         detail.text =
           buildString {
             append("直近のサインイン: ")
             append(result?.toString() ?: "なし")
+            append("\n直近のサインアウト: ")
+            append(signOutResult?.toString() ?: "なし")
             append("\nアクセストークンの期限: ")
             append(expiresAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "なし")
           }

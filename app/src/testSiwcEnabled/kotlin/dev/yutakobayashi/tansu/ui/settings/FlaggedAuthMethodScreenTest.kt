@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -231,5 +233,38 @@ class FlaggedAuthMethodScreenTest {
     composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_IN).assertIsEnabled()
     // 案内どおりにサインアウトできる。
     composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_OUT).assertIsDisplayed()
+  }
+
+  @Test
+  fun siwcSettings_showRevocationUnconfirmedAfterSignOut() {
+    // ChatGPT 側の解除を確かめられなかったら、ChatGPT の設定から切断できると案内する。
+    var uiState by mutableStateOf(SiwcSettingsUiState(authState = SiwcAuthState.SignedIn, isSigningOut = true))
+    composeTestRule.setContent {
+      TansuTheme {
+        SiwcSettingsContent(
+          uiState = uiState,
+          onSignIn = {},
+          onAcceptConsent = {},
+          onDismissConsent = {},
+          onSignOut = {},
+          onSelectModel = {},
+          onReloadModels = {},
+          onUseApiKey = {},
+        )
+      }
+    }
+
+    // revoke の再試行中は、もう一度押せない。
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_OUT).assertIsNotEnabled()
+    composeTestRule.onNodeWithText(string(R.string.siwc_signing_out)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED).assertDoesNotExist()
+
+    uiState = SiwcSettingsUiState(authState = SiwcAuthState.SignedOut, isRevocationUnconfirmed = true)
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_sign_out_revocation_unconfirmed)).assertIsDisplayed()
+
+    // revoke できたら何も出さない。
+    uiState = SiwcSettingsUiState(authState = SiwcAuthState.SignedOut)
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED).assertDoesNotExist()
   }
 }

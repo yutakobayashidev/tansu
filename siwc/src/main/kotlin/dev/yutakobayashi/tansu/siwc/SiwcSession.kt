@@ -3,6 +3,7 @@ package dev.yutakobayashi.tansu.siwc
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,6 +83,18 @@ sealed interface SiwcSignInResult {
   data class Failure(val error: SiwcSignInError) : SiwcSignInResult
 }
 
+/** サインアウトの結果。どちらの場合も端末のトークンは消している。 */
+sealed interface SiwcSignOutResult {
+  /** ChatGPT 側のセッションを無効にできた。端末にリフレッシュトークンが無く、無効にするものが無かった場合も含む。 */
+  data object SignedOut : SiwcSignOutResult
+
+  /**
+   * ChatGPT 側のセッションを無効にできたかを確かめられなかった（通信の失敗・5xx が続いた、または拒否された）。
+   * 利用者は ChatGPT の設定から接続を解除できる。
+   */
+  data object RevocationUnconfirmed : SiwcSignOutResult
+}
+
 /** 解析に使うアクセストークンの取得結果。 */
 sealed interface AccessTokenResult {
   class Available(val accessToken: String) : AccessTokenResult {
@@ -121,6 +134,10 @@ class SiwcSession(
   private val clock: () -> Long = System::currentTimeMillis,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val callbackTimeoutMillis: Long = DEFAULT_CALLBACK_TIMEOUT_MILLIS,
+  private val revocationClient: SiwcRevocationClient = SiwcRevocationClient(endpoints.discoveryUrl),
+  /** revoke を再試行する前に待つ時間。要素の数が再試行の回数になる。 */
+  private val revocationRetryDelaysMillis: List<Long> = DEFAULT_REVOCATION_RETRY_DELAYS_MILLIS,
+  private val sleep: suspend (millis: Long) -> Unit = { delay(it) },
 ) {
   private val mutex = Mutex()
   private val _state = MutableStateFlow(store.read().toState())
@@ -315,21 +332,40 @@ class SiwcSession(
   }
 
   /**
-   * サインアウトする。アクセス・リフレッシュ・ID トークンだけを消す。
+   * サインアウトする。リフレッシュトークンを revoke してから、アクセス・リフレッシュ・ID トークンだけを消す。
+   *
+   * revoke は通信の失敗と 5xx のときだけ、[revocationRetryDelaysMillis] の間隔で再試行する。
+   * 最後まで確かめられなくても端末のトークンは消し、[SiwcSignOutResult.RevocationUnconfirmed] を返す。
+   * revoke の間はロックを持ち続け、トークンの更新と解析のトークン取得を待たせる。
    *
    * 発行済みの client_id とアカウントの対応、端末の `ext_agent_host_id` は残し、次のサインインで同じ登録を使う。
    * ID トークンを消すので、次のサインインでは `id_token_hint` を送らず、残したメールアドレスを `login_hint` に使う。
    */
-  suspend fun signOut() {
+  suspend fun signOut(): SiwcSignOutResult =
     withContext(ioDispatcher) {
       mutex.withLock {
-        val saved = store.read() ?: return@withLock publish(null)
-        val stored = saved.selected ?: return@withLock publish(saved)
+        val saved = store.read() ?: return@withLock SiwcSignOutResult.SignedOut.also { publish(null) }
+        val stored = saved.selected ?: return@withLock SiwcSignOutResult.SignedOut.also { publish(saved) }
+        val revoked = stored.tokens?.refreshToken?.let { revoke(stored.clientId, it) } ?: true
         val updated = saved.withRegistration(stored.copy(tokens = null, idToken = null))
         store.write(updated)
         publish(updated)
+        if (revoked) SiwcSignOutResult.SignedOut else SiwcSignOutResult.RevocationUnconfirmed
       }
     }
+
+  /** revoke が 200 で確かめられたら `true`。 */
+  private suspend fun revoke(clientId: String, refreshToken: String): Boolean {
+    for (attempt in 0..revocationRetryDelaysMillis.size) {
+      if (attempt > 0) sleep(revocationRetryDelaysMillis[attempt - 1])
+      when (val result = revocationClient.revoke(clientId, refreshToken)) {
+        RevocationResult.Revoked -> return true
+        is RevocationResult.Rejected -> return false
+        is RevocationResult.ServerError -> if (result.statusCode !in 500..599) return false
+        RevocationResult.NetworkError -> Unit
+      }
+    }
+    return false
   }
 
   /**
@@ -383,6 +419,9 @@ class SiwcSession(
 
     /** 応答に `expires_in` が無いときに使う値。E1 の実測値。 */
     const val DEFAULT_EXPIRES_IN_SECONDS = 3600L
+
+    /** revoke を再試行する間隔。最初の 1 回と合わせて 3 回まで送る。 */
+    val DEFAULT_REVOCATION_RETRY_DELAYS_MILLIS = listOf(1_000L, 3_000L)
 
     /** 利用者がブラウザで承認を終えるまで待つ時間。 */
     const val DEFAULT_CALLBACK_TIMEOUT_MILLIS = 10 * 60 * 1000L

@@ -80,10 +80,13 @@ class TestIdTokens(val keyId: String = "test-key", bits: Int = 2048) {
                   buildJsonObject {
                       put("issuer", ISSUER)
                       put("jwks_uri", server.url(JWKS_PATH).toString())
+                      put("revocation_endpoint", server.url(REVOCATION_PATH).toString())
                     }
                     .toString()
                 )
             JWKS_PATH -> MockResponse().setBody(jwks().toString())
+            // 公式のとおり、revoke の成功は空の 200。
+            REVOCATION_PATH -> MockResponse()
             else -> MockResponse().setResponseCode(404)
           }
       }
@@ -96,6 +99,7 @@ class TestIdTokens(val keyId: String = "test-key", bits: Int = 2048) {
     const val EMAIL = "test-user@example.invalid"
     const val DISCOVERY_PATH = "/.well-known/openid-configuration"
     const val JWKS_PATH = "/jwks.json"
+    const val REVOCATION_PATH = "/oauth/revoke"
 
     fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
