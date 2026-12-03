@@ -131,6 +131,16 @@ Maestro flows:
      .maestro/image-detail-original-removed.yaml
    ```
 
+   The alternate name flow (ADR 0008) uses the same setup. It checks that a
+   candidate without an alternate-script name has no 「別表記」 row, then
+   analyzes `card-a.jpg` with a fake card whose name is printed in kanji and
+   Latin letters, and checks 「別表記」 on the review screen and the image
+   detail:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/alternate-name.yaml
+   ```
+
    The import flow (AC14, AC19) runs the whole path in one flow: API key
    settings, folder selection, analysis, save, and vCard sharing. It uses the
    same setup, analyzes `card-c.jpg`, and saves three screenshots to the

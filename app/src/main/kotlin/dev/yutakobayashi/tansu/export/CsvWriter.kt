@@ -11,8 +11,8 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
  * - 値の無い項目は空のセルにする
  */
 internal object CsvWriter {
-  /** 列名と並び順は公開契約として固定する（ADR 0004）。 */
-  val HEADER = listOf("uid", "fn", "n", "org", "title", "tel", "email", "adr", "url", "note", "photo_sha256")
+  /** 列名と並び順は公開契約として固定する（ADR 0004・ADR 0008）。 */
+  val HEADER = listOf("uid", "fn", "fn_alt", "n", "org", "title", "tel", "email", "adr", "url", "note", "photo_sha256")
 
   private const val CRLF = "\r\n"
   private const val MULTI_VALUE_SEPARATOR = ";"
@@ -30,6 +30,7 @@ internal object CsvWriter {
     return listOf(
       export.uidValue(),
       card.fn.value,
+      details.fnAlt.orEmpty(),
       details.n.orEmpty(),
       details.org.orEmpty(),
       details.title.orEmpty(),

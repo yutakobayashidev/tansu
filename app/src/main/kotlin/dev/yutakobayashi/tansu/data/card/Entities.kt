@@ -89,8 +89,13 @@ internal data class CardEntity(
   @Embedded val details: DetailsColumns,
 )
 
-/** `FN` 以外の項目。複数値の `TEL` と `EMAIL` は JSON 配列で 1 列に収める。 */
+/**
+ * `FN` 以外の項目。複数値の `TEL` と `EMAIL` は JSON 配列で 1 列に収める。
+ *
+ * [fnAlt] はバージョン 4 で加えた列で、それより前に保存した行では `NULL` になる。
+ */
 internal data class DetailsColumns(
+  @ColumnInfo(name = "fn_alt") val fnAlt: String?,
   val n: String?,
   val org: String?,
   val title: String?,

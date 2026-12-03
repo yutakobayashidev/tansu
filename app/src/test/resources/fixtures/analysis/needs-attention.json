@@ -2,6 +2,7 @@
   "cards": [
     {
       "fn": "",
+      "fn_alt": null,
       "n": null,
       "org": "株式会社サンプル商事",
       "title": "",
@@ -13,6 +14,7 @@
     },
     {
       "fn": "鈴木 一郎",
+      "fn_alt": null,
       "n": "鈴木;一郎;;;",
       "org": "株式会社サンプル商事",
       "title": null,

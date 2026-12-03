@@ -246,6 +246,7 @@ private fun SavedCardItem(index: Int, card: Card, enabled: Boolean, onDelete: ()
     Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       PropertyRow(stringResource(R.string.property_fn), card.fn.value)
       val details = card.details
+      details.fnAlt?.let { PropertyRow(stringResource(R.string.property_fn_alt), it.value) }
       details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
       details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
       details.title?.let { PropertyRow(stringResource(R.string.property_title), it.value) }
@@ -324,7 +325,12 @@ private val PREVIEW_CARDS =
     Card.of(
       Uid(UUID(0, 1)),
       PropertyValue.of("山田 太郎")!!,
-      CardDetails.fromRaw(org = "株式会社サンプル商事", title = "営業部 部長", email = listOf("taro@example.com")),
+      CardDetails.fromRaw(
+        fnAlt = "Taro Yamada",
+        org = "株式会社サンプル商事",
+        title = "営業部 部長",
+        email = listOf("taro@example.com"),
+      ),
     ),
     Card.of(Uid(UUID(0, 2)), PropertyValue.of("佐藤 花子")!!, CardDetails.fromRaw(org = "架空大学")),
   )

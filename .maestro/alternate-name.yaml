@@ -1,0 +1,57 @@
+# yamllint disable rule:document-start
+# ADR 0008: 漢字とローマ字で併記された氏名を、レビュー画面と画像詳細で「別表記」として出す。
+# 併記の無い候補には「別表記」の行を出さない。
+#
+# debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
+#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/alternate-name.yaml
+# 解析は debug ビルド専用の deep link で偽のクライアントに差し替え、HTTP を送らない。
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn: フォルダを選ぶ
+- tapOn: Pictures
+- tapOn: tansu-e2e
+- tapOn: USE THIS FOLDER
+- tapOn: ALLOW
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+# 併記の無い名刺（3 人）では「別表記」を出さない。
+- openLink: tansu-debug://fake-analysis?fixture=three-people
+- extendedWaitUntil:
+    visible: "card-c.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-c.jpg、未処理"
+- tapOn: 解析
+- extendedWaitUntil:
+    visible: "候補 1 / 3"
+    timeout: 10000
+- assertVisible: 山田 太郎
+- assertNotVisible: 別表記
+- back
+# 併記のある名刺では、氏名の直後に「別表記」を出す。
+- openLink: tansu-debug://fake-analysis?fixture=alternate-script
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-a.jpg、未処理"
+- tapOn: 解析
+- extendedWaitUntil:
+    visible: "候補 1 / 1"
+    timeout: 10000
+- assertVisible: 検証 花子
+- assertVisible: 別表記
+- assertVisible: Hanako Kensho
+- tapOn: "保存（1 件）"
+- extendedWaitUntil:
+    visible: "card-a.jpg、完了"
+    timeout: 10000
+# 画像詳細でも、保存した名刺の「別表記」を出す。
+- tapOn: "card-a.jpg、完了"
+- extendedWaitUntil:
+    visible: "この画像から保存した名刺（1 件）"
+    timeout: 10000
+- assertVisible: 検証 花子
+- assertVisible: 別表記
+- assertVisible: Hanako Kensho
