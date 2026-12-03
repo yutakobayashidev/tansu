@@ -592,8 +592,9 @@ class SiwcSessionTest {
     val session = session()
     assertTrue(session.isSignedIn.value)
 
-    session.signOut()
+    val result = session.signOut()
 
+    assertEquals(SiwcSignOutResult.SignedOut, result)
     assertEquals(
       SiwcCredentials(ISSUED_CLIENT_ID, tokens = null, account = ACCOUNT, idToken = null),
       selected(),
