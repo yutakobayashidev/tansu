@@ -1,8 +1,9 @@
 # Android development and analysis
 
 Enter the appropriate `nix develop` shell before running tools. Read README.md
-for first-time setup, emulator selection, or APK analysis. The flake defaults to
-`emulator = false`; enable it only for Maestro runs as described in README.md.
+for first-time setup and docs/testing.md for tests, emulator selection and device
+checks. The flake defaults to `emulator = false`; enable it only for Maestro runs
+as described in docs/testing.md.
 Official Android skills are installed by agent-skills-nix in project-local skill
 directories on shell entry.
 

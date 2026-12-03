@@ -1,0 +1,184 @@
+# Testing
+
+How to run the unit tests, the Maestro flows on the emulator, and checks on a
+physical device. First-time setup is in the [README](../README.md).
+
+## Unit tests
+
+```bash
+android-dev gradle testDebugUnitTest lintDebug
+android-dev gradle -Ptansu.siwc=true testDebugUnitTest lintDebug
+```
+
+CI runs both builds. It does not run the instrumented tests in
+`app/src/androidTest/`; run them on the development AVD with
+`android-dev gradle connectedDebugAndroidTest`.
+
+JVM unit tests share helpers in `app/src/test/kotlin/.../testing/`:
+
+- `AnalysisFixture`: six fixed analysis responses in
+  `app/src/test/resources/fixtures/analysis/` (Japanese, English, three people,
+  no card, missing `FN` / malformed `EMAIL`, commas, quotes and line breaks).
+  All values are fictional.
+- `FakeAnalysisClient`: returns queued results without HTTP and counts calls.
+- `MockAnalysisServer`: a `MockWebServer` JUnit rule that serves fixtures as
+  Chat Completions responses, HTTP errors, or SSE streams (`Sse`).
+- `Golden`: byte-for-byte comparison against `app/src/test/golden/`. On a
+  mismatch the actual output is written to `app/build/golden-actual/`.
+  Review the diff, then accept it with:
+
+  ```bash
+  android-dev gradle testDebugUnitTest -PupdateGoldens
+  ```
+
+## Emulator and Maestro flows
+
+`emulator = false` is the default in `flake.nix`, so image downloads and AVD
+setup are skipped for build-only work and CI. Enable it only when running
+Maestro flows:
+
+1. Set `emulator = true` in `perSystem.ashiba.android` in `flake.nix`.
+2. Re-enter the shell and create/start the AVD:
+
+   ```bash
+   nix develop
+   android-dev avd-create
+   android-dev avd-start
+   ```
+
+3. Install the APK and run the flow from another shell:
+
+   ```bash
+   adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu -e READY_TEXT=tansu \
+     .maestro/smoke.yaml
+   ```
+
+   The folder grid flow (AC1) needs fixture images and a debug build. The
+   setup script pushes fictional card images and enlarges the display so
+   three thumbnails fit in a row:
+
+   ```bash
+   .maestro/setup-folder-grid.sh emulator-5554
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/folder-grid.yaml
+   ```
+
+   The export flow uses the same setup. It saves one card through the debug
+   seed link, exports it as vCard and CSV, and checks that the share sheet
+   opens with `tansu.vcf` / `tansu.csv`:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/export-share.yaml
+   ```
+
+   The image detail flows use the same setup. The first one saves cards,
+   opens the image detail, shares the copied image, then shares and deletes
+   the only card of `card-b.jpg` (AC26: the copy and its shared copy are
+   deleted, the original stays in the folder). Afterwards
+   `adb -s emulator-5554 shell run-as dev.yutakobayashi.tansu ls cache/exports/images`
+   lists only the shared copy of `card-c.jpg`. Then remove an original from the folder and check that the saved
+   copy still opens from 「保存済み」 (AC21):
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/image-detail.yaml
+   adb -s emulator-5554 shell rm /sdcard/Pictures/tansu-e2e/card-c.jpg
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu \
+     .maestro/image-detail-original-removed.yaml
+   ```
+
+   The alternate name flow (ADR 0008) uses the same setup. It checks that a
+   candidate without an alternate-script name has no 「別表記」 row, then
+   analyzes `card-a.jpg` with a fake card whose name is printed in kanji and
+   Latin letters, and checks 「別表記」 on the review screen and the image
+   detail:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/alternate-name.yaml
+   ```
+
+   The failure guidance flow (AC25) uses the same setup. The debug link makes
+   analysis fail as usage limit, plan unavailable, and re-sign-in required,
+   and checks that each failure shows its guidance and an 「設定を開く」 button:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
+   ```
+
+   The import flow (AC14, AC19) runs the whole path in one flow: API key
+   settings, folder selection, analysis, save, and vCard sharing. It uses the
+   same setup, analyzes `card-c.jpg`, and saves three screenshots to the
+   `takeScreenshot/` directory under `--test-output-dir`. After opening the
+   image, analysis and save take two taps.
+
+   On a physical device, pass a real OpenAI-compatible endpoint. The flow
+   saves the settings, checks the connection, and sends the image over HTTP.
+   The folder picker steps expect DocumentsUI in English:
+
+   ```bash
+   .maestro/setup-folder-grid.sh SERIAL
+   ANDROID_DEV_DEVICE=SERIAL android-dev test --test-output-dir captures/import-e2e \
+     -e APP_ID=dev.yutakobayashi.tansu \
+     -e BASE_URL=https://api.openai.com/v1 -e MODEL=MODEL_ID -e API_KEY="$OPENAI_API_KEY" \
+     .maestro/import-e2e.yaml
+   adb -s SERIAL shell wm size reset && adb -s SERIAL shell wm density reset
+   ```
+
+   Without an API key, add `-e FAKE_ANALYSIS=true` to replace the analysis
+   client with the debug fake (three candidates). Omit `BASE_URL` to skip the
+   settings steps as well. To exercise the settings screen without a key,
+   point `BASE_URL` at an endpoint that answers `GET /models` with 2xx, such as
+   `https://httpbin.org/anything` with a dummy key.
+
+   On a device whose system locale is not English, switch only DocumentsUI to
+   English for the run with a per-app locale, then clear it afterwards:
+
+   ```bash
+   adb -s SERIAL shell cmd locale set-app-locales com.google.android.documentsui \
+     --user 0 --locales en-US
+   adb -s SERIAL shell cmd locale set-app-locales com.google.android.documentsui --user 0
+   ```
+
+   A password manager's save dialog can cover the app while the settings
+   screen stores the API key. If that happens, decline it and temporarily
+   disable the autofill service while running the flow.
+
+Return `emulator` to `false` before committing unless a change genuinely needs
+an emulator in CI.
+
+## Physical device
+
+Select the device explicitly with `adb -s SERIAL`, and pass
+`ANDROID_DEV_DEVICE=SERIAL` to `android-dev test`.
+
+### Sign in with ChatGPT on a device
+
+A debug build with SIWC also adds `SiwcDebugActivity`, a bare screen for
+checking sign-in, token refresh and sign-out on a device. It shows the state
+and the access token expiry, never token or `client_id` values. Sign in with a
+test ChatGPT account:
+
+```bash
+adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s SERIAL shell am start -n \
+  dev.yutakobayashi.tansu/dev.yutakobayashi.tansu.siwc.debug.SiwcDebugActivity
+```
+
+Approving the ChatGPT consent screen needs a person; everything else (install,
+launch, taps, screenshots, `logcat`) can be driven over adb. Do not copy token,
+authorization code or `client_id` values into logs, screenshots or issues.
+
+### adb over Tailscale
+
+`adb tcpip` keeps working over mobile data when the phone and the host are on
+the same tailnet, unlike Android's Wireless debugging, which needs Wi-Fi.
+Connect the phone over USB once, then:
+
+```bash
+adb -s SERIAL tcpip 5555
+adb connect PHONE_TAILSCALE_IP:5555
+adb -s PHONE_TAILSCALE_IP:5555 shell getprop ro.product.model
+```
+
+The TCP mode lasts until the phone reboots. Port 5555 is open on every network
+the phone joins, and any computer already authorized for adb gets full access,
+so avoid public Wi-Fi while it is on.
