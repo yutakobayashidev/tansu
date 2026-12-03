@@ -22,11 +22,22 @@ class AuthorizationRequest(
   val codeChallenge: String
     get() = s256(codeVerifier)
 
-  /** `redirectUri` は [LoopbackCallbackServer.redirectUri] の値を渡す。 */
-  fun authorizationUrl(redirectUri: String, endpoints: SiwcEndpoints = SiwcEndpoints.Default): String {
+  /**
+   * `redirectUri` は [LoopbackCallbackServer.redirectUri] の値を渡す。
+   *
+   * @param clientId 初回は `dynamic_agent_client`。もう一度許可を求めるときは保存済みの発行済み client_id を渡す。
+   * @param requestConsent 同意画面を出させる（`prompt=consent`）。プランの利用をもう一度許可してもらうときだけ使い、
+   *   通常のサインインでは付けない。スコープは毎回すべて要求する。
+   */
+  fun authorizationUrl(
+    redirectUri: String,
+    endpoints: SiwcEndpoints = SiwcEndpoints.Default,
+    clientId: String = Siwc.DYNAMIC_CLIENT_ID,
+    requestConsent: Boolean = false,
+  ): String {
     val params =
       listOf(
-        "client_id" to Siwc.DYNAMIC_CLIENT_ID,
+        "client_id" to clientId,
         "agent_name_hint" to Siwc.AGENT_NAME,
         "ext_agent_host_id" to hostId,
         "response_type" to "code",
@@ -37,7 +48,7 @@ class AuthorizationRequest(
         "nonce" to nonce,
         "code_challenge_method" to "S256",
         "code_challenge" to codeChallenge,
-      )
+      ) + if (requestConsent) listOf("prompt" to "consent") else emptyList()
     return endpoints.authorizeUrl + "?" + params.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
   }
 

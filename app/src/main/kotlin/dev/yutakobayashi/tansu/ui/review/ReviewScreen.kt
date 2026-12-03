@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -219,6 +220,15 @@ private fun BeforeAnalysis(
           val guidance = failure.guidance()
           Text(stringResource(R.string.review_failed_title), style = MaterialTheme.typography.titleMedium)
           Text(stringResource(guidance.message), style = MaterialTheme.typography.bodyMedium)
+          if (guidance.opensUsagePage) {
+            val uriHandler = LocalUriHandler.current
+            Button(
+              onClick = { uriHandler.openUri(CHATGPT_USAGE_URL) },
+              modifier = Modifier.testTag(ReviewTestTags.FAILURE_OPEN_USAGE),
+            ) {
+              Text(stringResource(R.string.review_failed_usage_open))
+            }
+          }
           if (guidance.opensSettings) {
             OutlinedButton(onClick = onOpenSettings, modifier = Modifier.testTag(ReviewTestTags.FAILURE_OPEN_SETTINGS)) {
               Text(stringResource(R.string.settings_required_action))
@@ -454,6 +464,7 @@ object ReviewTestTags {
   const val ANALYZING = "review_analyzing"
   const val FAILURE = "review_failure"
   const val FAILURE_OPEN_SETTINGS = "review_failure_open_settings"
+  const val FAILURE_OPEN_USAGE = "review_failure_open_usage"
   const val NO_CARDS_FOUND = "review_no_cards_found"
   const val PAGER = "review_pager"
   const val PAGE_INDICATOR = "review_page_indicator"

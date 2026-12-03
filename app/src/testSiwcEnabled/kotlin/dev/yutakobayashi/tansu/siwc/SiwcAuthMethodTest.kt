@@ -54,7 +54,13 @@ class SiwcAuthMethodTest {
       isReady = MutableStateFlow(state == SiwcAuthState.SignedIn),
       accessToken = { tokens.next() },
       model = { "model-fixture" },
-      client = ResponsesAnalysisClient(endpoint = server.url("/v1/responses"), connectTimeoutMillis = 2_000, callTimeoutMillis = 2_000),
+      client =
+        ResponsesAnalysisClient(
+          endpoint = server.url("/v1/responses"),
+          connectTimeoutMillis = 2_000,
+          callTimeoutMillis = 2_000,
+          diagnostics = {},
+        ),
       rejectAccessToken = { rejected += it },
     )
 
@@ -67,6 +73,7 @@ class SiwcAuthMethodTest {
     assertNull(method(SiwcAuthState.SignedOut).analysisClient())
     assertNull(method(SiwcAuthState.ReauthRequired).analysisClient())
     assertNull(method(SiwcAuthState.SigningIn).analysisClient())
+    assertNull(method(SiwcAuthState.PlanUsageDisabled).analysisClient())
   }
 
   @Test
@@ -94,6 +101,7 @@ class SiwcAuthMethodTest {
       listOf(
         AccessTokenResult.ReauthRequired to AnalysisFailure.ReauthenticationRequired,
         AccessTokenResult.SignedOut to AnalysisFailure.ReauthenticationRequired,
+        AccessTokenResult.PlanUsageDisabled to AnalysisFailure.ReauthenticationRequired,
         AccessTokenResult.TemporarilyUnavailable to AnalysisFailure.Network,
       )
     for ((token, failure) in cases) {
@@ -104,64 +112,104 @@ class SiwcAuthMethodTest {
     assertEquals(0, server.requestCount)
   }
 
+  /**
+   * 接続先の応答 1 行分。[response] は呼ぶたびに新しい応答を作る（MockResponse は使い回せない）。
+   *
+   * @property rejectsToken 保存済みのトークンを捨てて再サインインを求めるか。
+   */
+  private class Row(
+    val name: String,
+    val response: () -> MockResponse,
+    val failure: AnalysisFailure,
+    val guidance: FailureGuidance,
+    val rejectsToken: Boolean = false,
+  )
+
+  private fun rows(): List<Row> {
+    val usageLimit = FailureGuidance(R.string.review_failed_usage_limit, opensUsagePage = true, opensSettings = true)
+    val temporarilyUnavailable = FailureGuidance(R.string.review_failed_temporarily_unavailable)
+    val notEligible = FailureGuidance(R.string.review_failed_account_not_eligible, opensSettings = true)
+    val restricted = FailureGuidance(R.string.review_failed_restricted, opensSettings = true)
+    val reauth = FailureGuidance(R.string.review_failed_reauthentication, opensSettings = true)
+    val invalid = FailureGuidance(R.string.review_failed_invalid_response)
+    fun error(status: Int, code: String) = { MockResponse().setResponseCode(status).setBody(errorBody(code)) }
+    fun status(status: Int, body: String = "") = { MockResponse().setResponseCode(status).setBody(body) }
+    fun streamFailed(code: String) = { Sse.response(failedStream(code)) }
+    return listOf(
+      Row("429 利用上限", error(429, USAGE_LIMIT_EXCEEDED), AnalysisFailure.UsageLimitReached, usageLimit),
+      Row("503 利用状況を確認できない", error(503, USAGE_UNAVAILABLE), AnalysisFailure.TemporarilyUnavailable, temporarilyUnavailable),
+      Row("503 ユーザー情報を確認できない", error(503, USER_UNAVAILABLE), AnalysisFailure.TemporarilyUnavailable, temporarilyUnavailable),
+      Row("503 コードなし", status(503, """{"detail":"direct routing unavailable"}"""), AnalysisFailure.TemporarilyUnavailable, temporarilyUnavailable),
+      Row("403 対象外のアカウント", error(403, USER_NOT_ELIGIBLE), AnalysisFailure.AccountNotEligible, notEligible),
+      Row("403 コードなし（地域のポリシー）", status(403, """{"detail":"region not supported"}"""), AnalysisFailure.Restricted, restricted),
+      Row("403 chatpass_v2_scope_not_authorized", error(403, "chatpass_v2_scope_not_authorized"), AnalysisFailure.Restricted, restricted),
+      Row("403 chatpass_v2_invalid_authorization_context", error(403, "chatpass_v2_invalid_authorization_context"), AnalysisFailure.Restricted, restricted),
+      Row("403 route_not_supported", error(403, "subscription_sharing_route_not_supported"), AnalysisFailure.Restricted, restricted),
+      Row("401 コードなし", status(401), AnalysisFailure.ReauthenticationRequired, reauth, rejectsToken = true),
+      Row("401 invalid_user", error(401, INVALID_USER), AnalysisFailure.ReauthenticationRequired, reauth, rejectsToken = true),
+      Row("400 unsupported_capability", error(400, UNSUPPORTED_CAPABILITY), AnalysisFailure.InvalidResponse, invalid),
+      Row("ストリーム途中の利用上限", streamFailed(USAGE_LIMIT_EXCEEDED), AnalysisFailure.UsageLimitReached, usageLimit),
+      Row("ストリーム途中の usage_unavailable", streamFailed(USAGE_UNAVAILABLE), AnalysisFailure.TemporarilyUnavailable, temporarilyUnavailable),
+      Row("ストリーム途中の user_unavailable", streamFailed(USER_UNAVAILABLE), AnalysisFailure.TemporarilyUnavailable, temporarilyUnavailable),
+      Row("ストリーム途中の user_not_eligible", streamFailed(USER_NOT_ELIGIBLE), AnalysisFailure.AccountNotEligible, notEligible),
+      Row("ストリーム途中の chatpass_v2", streamFailed("chatpass_v2_scope_not_authorized"), AnalysisFailure.Restricted, restricted),
+      Row("ストリーム途中の invalid_user", streamFailed(INVALID_USER), AnalysisFailure.ReauthenticationRequired, reauth, rejectsToken = true),
+      Row("ストリーム途中の unsupported_capability", streamFailed(UNSUPPORTED_CAPABILITY), AnalysisFailure.InvalidResponse, invalid),
+    )
+  }
+
   @Test
-  fun `接続先がトークンを拒否したら再サインインを求め、送り直さない`() = runTest {
-    for (code in listOf(401, 403)) {
+  fun `SIWC の失敗を公式のエラーの意味で分類し、次の行動を示す案内を出す`() = runTest {
+    // AC25・#62。接続先の応答から、レビュー画面の案内まで通して確かめる。
+    val rows = rows()
+    for (row in rows) {
       rejected.clear()
-      server.enqueue(MockResponse().setResponseCode(code))
+      server.enqueue(row.response())
 
-      val result = signedIn("token-$code").analysisClient()!!.analyze(image)
-
-      assertEquals(AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired), result)
-      assertEquals(listOf("token-$code"), rejected)
-    }
-    assertEquals(2, server.requestCount)
-  }
-
-  @Test
-  fun `利用上限とプラン未有効ではトークンを捨てない`() = runTest {
-    server.enqueue(MockResponse().setResponseCode(429).setBody(errorBody(USAGE_LIMIT_EXCEEDED)))
-    server.enqueue(MockResponse().setResponseCode(403).setBody(errorBody(USAGE_UNAVAILABLE)))
-
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.UsageLimitReached), signedIn().analysisClient()!!.analyze(image))
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.PlanUnavailable), signedIn().analysisClient()!!.analyze(image))
-    assertEquals(emptyList<String>(), rejected)
-  }
-
-  @Test
-  fun `SIWC の失敗ごとに、次の行動を示す案内を出す`() = runTest {
-    // AC25。接続先の応答から、レビュー画面の案内まで通して確かめる。
-    val cases =
-      listOf(
-        MockResponse().setResponseCode(429).setBody(errorBody(USAGE_LIMIT_EXCEEDED)) to R.string.review_failed_usage_limit,
-        MockResponse().setResponseCode(403).setBody(errorBody(USAGE_UNAVAILABLE)) to R.string.review_failed_plan_unavailable,
-        MockResponse().setResponseCode(401) to R.string.review_failed_reauthentication,
-      )
-    for ((response, message) in cases) {
-      server.enqueue(response)
-
-      val result = signedIn().analysisClient()!!.analyze(image)
+      val result = signedIn("token-x").analysisClient()!!.analyze(image)
 
       val failure = (result as AnalysisClientResult.Failed).failure
-      assertEquals(FailureGuidance(message, opensSettings = true), Failure.Analysis(failure).guidance())
+      assertEquals(row.name, row.failure, failure)
+      assertEquals(row.name, row.guidance, Failure.Analysis(failure).guidance())
+      // 再サインインで直るものだけトークンを捨てる。503 や 403 では資格情報を残す。
+      assertEquals(row.name, if (row.rejectsToken) listOf("token-x") else emptyList<String>(), rejected)
     }
-    // トークンを更新できなかったときは、送らずに再サインインを案内する。
+    // どの失敗でも自動では送り直さない。
+    assertEquals(rows.size, server.requestCount)
+  }
+
+  @Test
+  fun `トークンを更新できなかったときは、送らずに再サインインを案内する`() = runTest {
     val refreshFailed =
       method(SiwcAuthState.SignedIn, RotatingTokens(ArrayDeque(listOf(AccessTokenResult.ReauthRequired))))
         .analysisClient()!!
         .analyze(image) as AnalysisClientResult.Failed
+
     assertEquals(
       FailureGuidance(R.string.review_failed_reauthentication, opensSettings = true),
       Failure.Analysis(refreshFailed.failure).guidance(),
     )
-    // どの失敗でも自動では送り直さない。
-    assertEquals(cases.size, server.requestCount)
+    assertEquals(0, server.requestCount)
   }
+
+  /** 応答が始まってから `response.failed` が届くストリーム（Models and inference §3）。 */
+  private fun failedStream(code: String) =
+    listOf(
+      Sse.Event("""{"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}""", "response.created"),
+      Sse.Event(
+        """{"type":"response.failed","response":{"id":"resp_1","status":"failed","error":{"code":"$code","message":"x"}}}""",
+        "response.failed",
+      ),
+    )
 
   private fun errorBody(code: String) = """{"error":{"code":"$code","message":"x"}}"""
 
   private companion object {
     const val USAGE_LIMIT_EXCEEDED = "subscription_sharing_usage_limit_exceeded"
     const val USAGE_UNAVAILABLE = "subscription_sharing_usage_unavailable"
+    const val USER_UNAVAILABLE = "subscription_sharing_user_unavailable"
+    const val USER_NOT_ELIGIBLE = "subscription_sharing_user_not_eligible"
+    const val INVALID_USER = "subscription_sharing_invalid_user"
+    const val UNSUPPORTED_CAPABILITY = "subscription_sharing_unsupported_capability"
   }
 }

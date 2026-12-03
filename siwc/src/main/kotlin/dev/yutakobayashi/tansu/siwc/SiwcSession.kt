@@ -21,6 +21,13 @@ sealed interface SiwcAuthState {
 
   /** アクセストークンを更新できなかった。再サインインするまで解析に使えない。 */
   data object ReauthRequired : SiwcAuthState
+
+  /**
+   * ChatGPT のプランを使う許可が無い。同意を断ったか、付与スコープに `chatgpt.tokens.use.direct` が無かった。
+   *
+   * 解析には使わない。利用者は API キーの接続に切り替えるか、もう一度許可する。
+   */
+  data object PlanUsageDisabled : SiwcAuthState
 }
 
 /** サインインが失敗した理由。トークンや認可コードの値は持たない。 */
@@ -28,7 +35,7 @@ sealed interface SiwcSignInError {
   /** コールバックの `state` が送った値と一致しない。別のアプリや古い認可からの応答として捨てる。 */
   data object StateMismatch : SiwcSignInError
 
-  /** 利用者が拒否した、または認可サーバーがエラーを返した（`error` パラメーター）。 */
+  /** 認可サーバーがエラーを返した（`error` パラメーター）。同意を断った `access_denied` はここに入れない。 */
   data class AuthorizationFailed(val error: String) : SiwcSignInError
 
   /** コールバックに `code` が無い。 */
@@ -39,9 +46,6 @@ sealed interface SiwcSignInError {
 
   /** コード・verifier・redirect_uri の不一致や期限切れ。新しい認可からやり直す。 */
   data object InvalidGrant : SiwcSignInError
-
-  /** 付与スコープに `chatgpt.tokens.use.direct` が無い。プランで API を呼べない。 */
-  data object InsufficientScope : SiwcSignInError
 
   /** `invalid_grant` 以外でトークンエンドポイントが拒否した。 */
   data class TokenRejected(val statusCode: Int, val error: String?) : SiwcSignInError
@@ -60,6 +64,12 @@ sealed interface SiwcSignInError {
 sealed interface SiwcSignInResult {
   data object Success : SiwcSignInResult
 
+  /**
+   * サインインは失敗にしないが、プランを使う許可が得られなかった（同意を断った、またはスコープが付与されなかった）。
+   * 状態は [SiwcAuthState.PlanUsageDisabled] になる。
+   */
+  data object PlanUsageDeclined : SiwcSignInResult
+
   data class Failure(val error: SiwcSignInError) : SiwcSignInResult
 }
 
@@ -74,6 +84,9 @@ sealed interface AccessTokenResult {
 
   /** 更新に失敗し、再サインインが要る。 */
   data object ReauthRequired : AccessTokenResult
+
+  /** トークンはあるが、プランを使う許可が無い（[SiwcAuthState.PlanUsageDisabled]）。 */
+  data object PlanUsageDisabled : AccessTokenResult
 
   /** 通信の失敗など、時間を置けば更新できる可能性がある。保存済みのトークンは残す。 */
   data object TemporarilyUnavailable : AccessTokenResult
@@ -113,6 +126,9 @@ class SiwcSession(
    *
    * 先にループバックの待ち受けを始めてから [openAuthorization] に認可 URL を渡し、コールバックを 1 回だけ受ける。
    * [onCallbackReceived] はコールバックを受けた直後（トークン交換の前）に呼ぶ。アプリへ戻す処理に使う。
+   *
+   * [SiwcAuthState.PlanUsageDisabled] から始めたときは、もう一度許可を求める。保存済みの client_id があればそれで認可し、
+   * 同意画面を出させる（`prompt=consent`）。
    */
   suspend fun signIn(
     openAuthorization: suspend (url: String) -> Boolean,
@@ -122,24 +138,37 @@ class SiwcSession(
     setState(SiwcAuthState.SigningIn)
     val result =
       try {
-        runSignIn(openAuthorization, onCallbackReceived)
+        runSignIn(openAuthorization, onCallbackReceived, reconsent = previous == SiwcAuthState.PlanUsageDisabled)
       } finally {
         // キャンセルされても SigningIn のまま残さない。
         if (_state.value == SiwcAuthState.SigningIn) setState(previous)
       }
-    if (result is SiwcSignInResult.Success) setState(SiwcAuthState.SignedIn)
+    when (result) {
+      SiwcSignInResult.Success -> setState(SiwcAuthState.SignedIn)
+      SiwcSignInResult.PlanUsageDeclined -> setState(SiwcAuthState.PlanUsageDisabled)
+      is SiwcSignInResult.Failure -> Unit
+    }
     return result
   }
 
   private suspend fun runSignIn(
     openAuthorization: suspend (url: String) -> Boolean,
     onCallbackReceived: suspend () -> Unit,
+    reconsent: Boolean,
   ): SiwcSignInResult {
     val request = AuthorizationRequest.create()
+    val savedClientId = if (reconsent) withContext(ioDispatcher) { mutex.withLock { store.read()?.clientId } } else null
     val server = withContext(ioDispatcher) { LoopbackCallbackServer.open() }
     val callback =
       server.use {
-        if (!openAuthorization(request.authorizationUrl(server.redirectUri, endpoints))) {
+        val url =
+          request.authorizationUrl(
+            server.redirectUri,
+            endpoints,
+            clientId = savedClientId ?: Siwc.DYNAMIC_CLIENT_ID,
+            requestConsent = reconsent,
+          )
+        if (!openAuthorization(url)) {
           return failure(SiwcSignInError.BrowserUnavailable)
         }
         try {
@@ -151,6 +180,8 @@ class SiwcSession(
     onCallbackReceived()
     if (callback["state"] != request.state) return failure(SiwcSignInError.StateMismatch)
     callback["error"]?.let {
+      // 同意を断ったのはサインインの失敗ではない。プランを使わない状態にし、API キーかもう一度の許可を選ばせる。
+      if (it == ACCESS_DENIED) return SiwcSignInResult.PlanUsageDeclined
       return failure(SiwcSignInError.AuthorizationFailed(it))
     }
     val code = callback["code"]?.takeIf { it.isNotEmpty() } ?: return failure(SiwcSignInError.MissingCode)
@@ -178,9 +209,9 @@ class SiwcSession(
           }
         // トークン応答に scope が無ければ、コールバックで返った付与スコープを使う。
         val scope = response.scope ?: callback["scope"]
-        if (!hasRequiredScope(scope)) return@withLock failure(SiwcSignInError.InsufficientScope)
+        // スコープが足りなくてもサインインは残し、プランを使わない状態にする（公式 Errors and recovery）。
         store.write(SiwcCredentials(clientId, response.toTokens(previousRefreshToken = null, scope = scope)))
-        SiwcSignInResult.Success
+        if (hasRequiredScope(scope)) SiwcSignInResult.Success else SiwcSignInResult.PlanUsageDeclined
       }
     }
   }
@@ -195,6 +226,7 @@ class SiwcSession(
       mutex.withLock {
         val stored = store.read() ?: return@withLock AccessTokenResult.SignedOut.also { publish(null) }
         val tokens = stored.tokens ?: return@withLock AccessTokenResult.ReauthRequired.also { publish(stored) }
+        if (!hasRequiredScope(tokens.scope)) return@withLock AccessTokenResult.PlanUsageDisabled.also { publish(stored) }
         if (!forceRefresh && clock() < tokens.expiresAtMillis - REFRESH_MARGIN_MILLIS) {
           return@withLock AccessTokenResult.Available(tokens.accessToken)
         }
@@ -203,11 +235,11 @@ class SiwcSession(
           is TokenResult.Success -> {
             val response = refreshed.response
             val scope = response.scope ?: tokens.scope
-            if (!hasRequiredScope(scope)) return@withLock requireReauth(stored)
             val updated = stored.copy(tokens = response.toTokens(previousRefreshToken = refreshToken, scope = scope))
             store.write(updated)
             publish(updated)
-            AccessTokenResult.Available(response.accessToken)
+            if (hasRequiredScope(scope)) AccessTokenResult.Available(response.accessToken)
+            else AccessTokenResult.PlanUsageDisabled
           }
           is TokenResult.Rejected -> requireReauth(stored)
           is TokenResult.ServerError,
@@ -217,7 +249,7 @@ class SiwcSession(
     }
 
   /**
-   * 接続先が [rejectedAccessToken] を拒否した（401 / 403）。保存済みのトークンを捨て、再サインインを求める状態にする。
+   * 接続先が [rejectedAccessToken] を拒否した（401 など）。保存済みのトークンを捨て、再サインインを求める状態にする。
    *
    * 拒否されたトークンが既に別の値に置き換わっていれば（その間にサインインし直した場合など）何もしない。
    */
@@ -279,6 +311,9 @@ class SiwcSession(
 
     private const val INVALID_GRANT = "invalid_grant"
 
+    /** 利用者が同意を断った（RFC 6749 §4.1.2.1）。 */
+    private const val ACCESS_DENIED = "access_denied"
+
     internal fun hasRequiredScope(scope: String?): Boolean =
       scope?.split(' ', '+')?.contains(Siwc.REQUIRED_SCOPE) == true
 
@@ -286,6 +321,7 @@ class SiwcSession(
       when {
         this == null -> SiwcAuthState.SignedOut
         tokens == null -> SiwcAuthState.ReauthRequired
+        !hasRequiredScope(tokens.scope) -> SiwcAuthState.PlanUsageDisabled
         else -> SiwcAuthState.SignedIn
       }
   }

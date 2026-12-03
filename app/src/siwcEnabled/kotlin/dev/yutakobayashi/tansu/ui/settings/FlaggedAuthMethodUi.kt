@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yutakobayashi.tansu.R
+import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.auth.SiwcDependencies
 import dev.yutakobayashi.tansu.siwc.Siwc
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
@@ -51,12 +52,16 @@ internal fun flaggedSettingsRequiredBody(id: String): String? =
   if (id == Siwc.AUTH_METHOD_ID) stringResource(R.string.siwc_settings_required_body) else null
 
 @Composable
-internal fun FlaggedAuthMethodSettings(id: String, modifier: Modifier = Modifier) {
-  if (id == Siwc.AUTH_METHOD_ID) SiwcSettings(modifier)
+internal fun FlaggedAuthMethodSettings(
+  id: String,
+  onSelectAuthMethod: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  if (id == Siwc.AUTH_METHOD_ID) SiwcSettings(onUseApiKey = { onSelectAuthMethod(ByoAuthMethod.ID) }, modifier)
 }
 
 @Composable
-private fun SiwcSettings(modifier: Modifier = Modifier) {
+private fun SiwcSettings(onUseApiKey: () -> Unit, modifier: Modifier = Modifier) {
   val siwc = SiwcDependencies.get(LocalContext.current)
   val viewModel: SiwcSettingsViewModel = viewModel {
     val session = siwc.launcher.session
@@ -79,6 +84,7 @@ private fun SiwcSettings(modifier: Modifier = Modifier) {
     onSignOut = viewModel::signOut,
     onSelectModel = viewModel::selectModel,
     onReloadModels = viewModel::reloadModels,
+    onUseApiKey = onUseApiKey,
     modifier = modifier,
   )
 }
@@ -93,6 +99,7 @@ internal fun SiwcSettingsContent(
   onSignOut: () -> Unit,
   onSelectModel: (String) -> Unit,
   onReloadModels: () -> Unit,
+  onUseApiKey: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -105,6 +112,7 @@ internal fun SiwcSettingsContent(
             SiwcAuthState.SignedOut -> R.string.siwc_status_signed_out
             SiwcAuthState.SigningIn -> R.string.siwc_status_signing_in
             SiwcAuthState.ReauthRequired -> R.string.siwc_status_reauth_required
+            SiwcAuthState.PlanUsageDisabled -> R.string.siwc_status_plan_usage_disabled
           }
         ),
       style = MaterialTheme.typography.titleMedium,
@@ -113,23 +121,10 @@ internal fun SiwcSettingsContent(
         else MaterialTheme.colorScheme.onSurface,
       modifier = Modifier.testTag(SiwcSettingsTestTags.STATUS),
     )
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      if (uiState.isSignedIn) {
-        OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
-          Text(stringResource(R.string.siwc_sign_out))
-        }
-      } else {
-        Button(
-          onClick = onSignIn,
-          enabled = uiState.authState != SiwcAuthState.SigningIn,
-          modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_IN),
-        ) {
-          Text(stringResource(R.string.siwc_sign_in))
-        }
-      }
-      if (uiState.authState == SiwcAuthState.SigningIn) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-      }
+    if (uiState.authState == SiwcAuthState.PlanUsageDisabled) {
+      PlanUsageDisabledChoice(onAllowAgain = onSignIn, onUseApiKey = onUseApiKey, onSignOut = onSignOut)
+    } else {
+      SignInRow(uiState, onSignIn, onSignOut)
     }
     uiState.signInError?.let { error ->
       if (!uiState.isSignedIn) {
@@ -156,6 +151,7 @@ internal fun SiwcSettingsContent(
           Text(
             stringResource(
               when {
+                uiState.authState == SiwcAuthState.PlanUsageDisabled -> R.string.siwc_model_requires_plan_usage
                 !uiState.isSignedIn -> R.string.siwc_model_requires_sign_in
                 uiState.models == SiwcModelsState.Loading -> R.string.siwc_model_loading
                 uiState.models == SiwcModelsState.Failed -> R.string.siwc_model_load_failed
@@ -207,10 +203,58 @@ internal fun SiwcSettingsContent(
 }
 
 @Composable
+private fun SignInRow(uiState: SiwcSettingsUiState, onSignIn: () -> Unit, onSignOut: () -> Unit) {
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (uiState.isSignedIn) {
+      OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
+        Text(stringResource(R.string.siwc_sign_out))
+      }
+    } else {
+      Button(
+        onClick = onSignIn,
+        enabled = uiState.authState != SiwcAuthState.SigningIn,
+        modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_IN),
+      ) {
+        Text(stringResource(R.string.siwc_sign_in))
+      }
+    }
+    if (uiState.authState == SiwcAuthState.SigningIn) {
+      CircularProgressIndicator(modifier = Modifier.size(24.dp))
+    }
+  }
+}
+
+/**
+ * プランを使う許可が無いときの選択。サインインの失敗としては扱わず、API キーの接続を使うか、もう一度許可するかを選ばせる。
+ *
+ * もう一度許可するときも、名刺画像の送り先と利用枠の説明（同意画面）を出してから始める。
+ */
+@Composable
+private fun PlanUsageDisabledChoice(onAllowAgain: () -> Unit, onUseApiKey: () -> Unit, onSignOut: () -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      stringResource(R.string.siwc_plan_usage_disabled_body),
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag(SiwcSettingsTestTags.PLAN_USAGE_DISABLED),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Button(onClick = onUseApiKey, modifier = Modifier.testTag(SiwcSettingsTestTags.USE_API_KEY)) {
+        Text(stringResource(R.string.siwc_use_api_key))
+      }
+      OutlinedButton(onClick = onAllowAgain, modifier = Modifier.testTag(SiwcSettingsTestTags.ALLOW_AGAIN)) {
+        Text(stringResource(R.string.siwc_allow_again))
+      }
+    }
+    TextButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
+      Text(stringResource(R.string.siwc_sign_out))
+    }
+  }
+}
+
+@Composable
 private fun signInErrorMessage(error: SiwcSignInError): String =
   stringResource(
     when (error) {
-      SiwcSignInError.InsufficientScope -> R.string.siwc_error_insufficient_scope
       SiwcSignInError.BrowserUnavailable -> R.string.siwc_error_browser_unavailable
       SiwcSignInError.TimedOut -> R.string.siwc_error_timed_out
       SiwcSignInError.NetworkError -> R.string.siwc_error_network
@@ -232,12 +276,32 @@ object SiwcSettingsTestTags {
   const val MODEL = "siwc_model"
   const val CONSENT = "siwc_consent"
   const val CONSENT_ACCEPT = "siwc_consent_accept"
+  const val PLAN_USAGE_DISABLED = "siwc_plan_usage_disabled"
+  const val USE_API_KEY = "siwc_use_api_key"
+  const val ALLOW_AGAIN = "siwc_allow_again"
 }
 
 @Preview(showBackground = true)
 @Composable
 private fun SiwcSettingsSignedOutPreview() {
-  TansuTheme { SiwcSettingsContent(SiwcSettingsUiState(model = Siwc.DEFAULT_MODEL), {}, {}, {}, {}, {}, {}) }
+  TansuTheme { SiwcSettingsContent(SiwcSettingsUiState(model = Siwc.DEFAULT_MODEL), {}, {}, {}, {}, {}, {}, {}) }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SiwcSettingsPlanUsageDisabledPreview() {
+  TansuTheme {
+    SiwcSettingsContent(
+      SiwcSettingsUiState(authState = SiwcAuthState.PlanUsageDisabled, model = Siwc.DEFAULT_MODEL),
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+    )
+  }
 }
 
 @Preview(showBackground = true)
@@ -250,6 +314,7 @@ private fun SiwcSettingsSignedInPreview() {
         model = Siwc.DEFAULT_MODEL,
         models = SiwcModelsState.Loaded(listOf(Siwc.DEFAULT_MODEL, "example-vision-model")),
       ),
+      {},
       {},
       {},
       {},
