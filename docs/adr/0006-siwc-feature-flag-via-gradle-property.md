@@ -41,3 +41,4 @@ E1–E3（[実験記録](../experiments/0001-siwc-reachability.md)）はすべ�
 
 - `BuildConfig` は SIWC のフラグのために有効化しない。別の理由で有効化する場合も、SIWC のフラグは Gradle property で扱う
 - 有効・無効の切り替えはコマンドラインの `-Ptansu.siwc=true` か `gradle.properties` で行い、ソースコード中の定数では行わない
+- 追記（#44 の実装後）: Decision の「`app` は SIWC の型を直接参照しない」「source set の小さな配線コードに閉じ込める」は、`app/src/main` についての制約とする。`app/src/siwcEnabled` には、登録の配線に加えて、SIWC 固有の設定 UI・ViewModel・文言を置いてよく、そこから SIWC モジュールの型を参照してよい。SIWC の設定 UI はアプリ共通のテーマと設定画面の枠に依存するため、SIWC モジュールへ移すとテーマを共有モジュールに切り出す必要が生じる。フラグが無効なビルドに SIWC の画面・文言・依存が入らないという ADR 0001 の要件は、source set の切り替えで満たせる。フラグで切り替える機能が増えた場合は、UI をモジュールへ移すかを改めて検討する
