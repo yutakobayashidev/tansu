@@ -27,8 +27,27 @@ data class SiwcCredentials(
   /** コールバックで返った発行済みの client_id（`oaiapp_...`）。`dynamic_agent_client` は入れない。 */
   val clientId: String,
   val tokens: SiwcTokens?,
+  /** 検証済みの ID トークンから取ったアカウント。ID トークンを検証する前に保存した資格情報では `null`。 */
+  val account: SiwcAccount? = null,
 ) {
-  override fun toString(): String = "SiwcCredentials(clientId=***, tokens=$tokens)"
+  override fun toString(): String = "SiwcCredentials(clientId=***, tokens=$tokens, account=$account)"
+}
+
+/**
+ * サインインで検証した ID トークンのアカウント。
+ *
+ * 再サインインでは [subject] が一致するかを確かめてから資格情報を置き換える。
+ * [idToken] は次回のサインインで `id_token_hint` に渡すために残す。期限が切れていても識別には使える。
+ */
+data class SiwcAccount(
+  val issuer: String,
+  /** ID トークンの `sub`。アカウントの識別子。 */
+  val subject: String,
+  /** 表示用。ID トークンに無ければ `null`。 */
+  val email: String?,
+  val idToken: String,
+) {
+  override fun toString(): String = "SiwcAccount(issuer=$issuer, subject=***, email=***, idToken=***)"
 }
 
 data class SiwcTokens(
@@ -101,6 +120,12 @@ class SharedPreferencesSiwcCredentialStore(
             put("expires_at", tokens.expiresAtMillis)
             tokens.scope?.let { put("scope", it) }
           }
+          credentials.account?.let { account ->
+            put("issuer", account.issuer)
+            put("subject", account.subject)
+            account.email?.let { put("email", it) }
+            put("id_token", account.idToken)
+          }
         }
         .toString()
 
@@ -116,7 +141,16 @@ class SharedPreferencesSiwcCredentialStore(
         } else {
           null
         }
-      return SiwcCredentials(clientId, tokens)
+      val issuer = string("issuer")
+      val subject = string("subject")
+      val idToken = string("id_token")
+      val account =
+        if (issuer != null && subject != null && idToken != null) {
+          SiwcAccount(issuer, subject, string("email"), idToken)
+        } else {
+          null
+        }
+      return SiwcCredentials(clientId, tokens, account)
     }
   }
 }

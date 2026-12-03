@@ -31,8 +31,15 @@ object Siwc {
 }
 
 /** 認可サーバーの URL。テストではローカルのサーバーへ向ける。 */
-class SiwcEndpoints(val authorizeUrl: String, val tokenUrl: String) {
+class SiwcEndpoints(
+  val authorizeUrl: String,
+  val tokenUrl: String,
+  /** OpenID Connect の discovery。ID トークンの検証に使う `issuer` と `jwks_uri` をここから読む。 */
+  val discoveryUrl: String = DISCOVERY_URL,
+) {
   companion object {
+    const val DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration"
+
     val Default =
       SiwcEndpoints(
         authorizeUrl = "https://auth.openai.com/api/accounts/authorize",
