@@ -9,12 +9,17 @@
     <string name="siwc_status_signed_out">サインインしていません</string>
     <string name="siwc_status_signing_in">ブラウザでサインインしています…</string>
     <string name="siwc_status_reauth_required">サインインの期限が切れました。もう一度サインインしてください</string>
+    <string name="siwc_status_plan_usage_disabled">ChatGPT のプランは使いません</string>
+    <string name="siwc_plan_usage_disabled_body">ChatGPT のプランを使う許可がないため、プランでは解析しません。API キーによる接続を使うか、もう一度許可してください。</string>
+    <string name="siwc_use_api_key">API キーを使う</string>
+    <string name="siwc_allow_again">もう一度許可する</string>
     <string name="siwc_sign_in">サインイン</string>
     <string name="siwc_sign_out">サインアウト</string>
 
     <string name="siwc_model_label">モデル</string>
     <string name="siwc_model_help">画像を読めるモデルから選びます</string>
     <string name="siwc_model_requires_sign_in">サインインするとモデルを選べます</string>
+    <string name="siwc_model_requires_plan_usage">プランの利用を許可するとモデルを選べます</string>
     <string name="siwc_model_loading">モデルの一覧を取得しています…</string>
     <string name="siwc_model_load_failed">モデルの一覧を取得できませんでした。選択中のモデルで解析します</string>
     <string name="siwc_model_reload">一覧を再取得</string>
@@ -24,11 +29,10 @@
     <string name="siwc_consent_accept">同意してサインイン</string>
     <string name="siwc_consent_cancel">キャンセル</string>
 
-    <string name="siwc_error_insufficient_scope">このアカウントのプランでは、API を使う権限が付与されませんでした</string>
     <string name="siwc_error_browser_unavailable">ブラウザを開けませんでした</string>
     <string name="siwc_error_timed_out">サインインが時間内に完了しませんでした。もう一度お試しください</string>
     <string name="siwc_error_network">接続できませんでした。ネットワークを確認してください</string>
-    <string name="siwc_error_denied">サインインが拒否されました</string>
+    <string name="siwc_error_denied">認可サーバーがエラーを返したため、サインインできませんでした。もう一度お試しください</string>
     <string name="siwc_error_account_mismatch">前回サインインしたアカウントと別のアカウントが選ばれました。前回と同じアカウントでサインインしてください</string>
     <string name="siwc_error_generic">サインインできませんでした。もう一度お試しください</string>
 </resources>

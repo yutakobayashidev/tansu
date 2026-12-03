@@ -132,9 +132,12 @@ class SiwcSettingsViewModelTest {
     val viewModel = viewModel()
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
 
-    lastResult.value = SiwcSignInResult.Failure(SiwcSignInError.InsufficientScope)
-    assertEquals(SiwcSignInError.InsufficientScope, viewModel.uiState.value.signInError)
+    lastResult.value = SiwcSignInResult.Failure(SiwcSignInError.AuthorizationFailed("server_error"))
+    assertEquals(SiwcSignInError.AuthorizationFailed("server_error"), viewModel.uiState.value.signInError)
     lastResult.value = SiwcSignInResult.Success
+    assertNull(viewModel.uiState.value.signInError)
+    // 同意を断ったのはサインインの失敗ではない。
+    lastResult.value = SiwcSignInResult.PlanUsageDeclined
     assertNull(viewModel.uiState.value.signInError)
 
     viewModel.signOut()

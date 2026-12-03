@@ -24,6 +24,8 @@ class AuthorizationRequest(
   val idTokenHint: String? = null,
   /** 再認可で送る `login_hint`（メールアドレス）。 */
   val loginHint: String? = null,
+  /** 同意画面を出させる（`prompt=consent`）。プランの利用をもう一度許可してもらうときだけ使う。 */
+  val requestConsent: Boolean = false,
 ) {
   /** `dynamic_agent_client` で新しく登録する認可か。 */
   val isRegistration: Boolean
@@ -50,6 +52,8 @@ class AuthorizationRequest(
       add("nonce" to nonce)
       add("code_challenge_method" to "S256")
       add("code_challenge" to codeChallenge)
+      // 同意画面はプランの利用をもう一度許可してもらうときだけ出させる。スコープは毎回すべて要求する。
+      if (requestConsent) add("prompt" to "consent")
     }
     return endpoints.authorizeUrl + "?" + params.joinToString("&") { (k, v) -> "$k=${encode(v)}" }
   }
@@ -63,7 +67,11 @@ class AuthorizationRequest(
      * [registration] が `null` なら `dynamic_agent_client` で新しく登録する。
      * あれば発行済みの client_id で再認可し、残っている ID トークンとメールアドレスをヒントとして送る。
      */
-    fun create(hostId: String, registration: SiwcCredentials? = null): AuthorizationRequest =
+    fun create(
+      hostId: String,
+      registration: SiwcCredentials? = null,
+      requestConsent: Boolean = false,
+    ): AuthorizationRequest =
       AuthorizationRequest(
         // 48 バイトは Base64url で 64 文字になり、RFC 7636 の 43–128 文字に収まる。
         codeVerifier = randomToken(48),
@@ -73,6 +81,7 @@ class AuthorizationRequest(
         clientId = registration?.clientId ?: Siwc.DYNAMIC_CLIENT_ID,
         idTokenHint = registration?.idToken,
         loginHint = registration?.account?.email,
+        requestConsent = requestConsent,
       )
 
     /** 端末の `ext_agent_host_id` を新しく作る。 */

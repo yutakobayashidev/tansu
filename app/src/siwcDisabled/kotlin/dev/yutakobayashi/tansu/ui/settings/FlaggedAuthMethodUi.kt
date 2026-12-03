@@ -15,4 +15,5 @@ internal fun flaggedSettingsRequiredBody(id: String): String? = null
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
-internal fun FlaggedAuthMethodSettings(id: String, modifier: Modifier = Modifier) = Unit
+internal fun FlaggedAuthMethodSettings(id: String, onSelectAuthMethod: (String) -> Unit, modifier: Modifier = Modifier) =
+  Unit

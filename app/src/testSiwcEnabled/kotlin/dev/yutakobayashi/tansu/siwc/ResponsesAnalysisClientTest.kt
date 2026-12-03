@@ -39,8 +39,16 @@ class ResponsesAnalysisClientTest {
     server.shutdown()
   }
 
+  /** `subscription_sharing_unsupported_capability` で受け取った `error.param`。 */
+  private val unsupportedParams = mutableListOf<String?>()
+
   private fun client() =
-    ResponsesAnalysisClient(endpoint = server.url("/v1/responses"), connectTimeoutMillis = 2_000, callTimeoutMillis = 2_000)
+    ResponsesAnalysisClient(
+      endpoint = server.url("/v1/responses"),
+      connectTimeoutMillis = 2_000,
+      callTimeoutMillis = 2_000,
+      diagnostics = { unsupportedParams += it },
+    )
 
   private suspend fun analyze() = client().analyze(TOKEN, MODEL, AnalysisImage(IMAGE, "image/png"))
 
@@ -179,19 +187,28 @@ class ResponsesAnalysisClientTest {
     val cases =
       listOf(
         MockResponse().setResponseCode(401) to AnalysisFailure.ReauthenticationRequired,
-        MockResponse().setResponseCode(403) to AnalysisFailure.ReauthenticationRequired,
+        MockResponse().setResponseCode(403) to AnalysisFailure.Restricted,
         MockResponse().setResponseCode(429) to AnalysisFailure.RateLimited,
+        MockResponse().setResponseCode(503) to AnalysisFailure.TemporarilyUnavailable,
         MockResponse().setResponseCode(400) to AnalysisFailure.InvalidResponse,
         MockResponse().setResponseCode(302).setHeader("Location", "https://example.invalid/") to AnalysisFailure.InvalidResponse,
         MockResponse()
           .setResponseCode(429)
           .setBody("""{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}""") to AnalysisFailure.UsageLimitReached,
         MockResponse()
-          .setResponseCode(403)
-          .setBody("""{"error":{"code":"subscription_sharing_usage_unavailable"}}""") to AnalysisFailure.PlanUnavailable,
+          .setResponseCode(503)
+          .setBody("""{"error":{"code":"subscription_sharing_usage_unavailable"}}""") to AnalysisFailure.TemporarilyUnavailable,
+        MockResponse()
+          .setResponseCode(503)
+          .setBody("""{"detail":{"code":"subscription_sharing_user_unavailable"}}""") to AnalysisFailure.TemporarilyUnavailable,
+        // 知らないコードは HTTP 状態で決める。
         MockResponse()
           .setResponseCode(403)
-          .setBody("""{"detail":{"code":"subscription_sharing_usage_unavailable"}}""") to AnalysisFailure.PlanUnavailable,
+          .setBody("""{"error":{"code":"some_future_code"}}""") to AnalysisFailure.Restricted,
+        // `detail` の文字列は診断用の文で、分類には使わない。
+        MockResponse()
+          .setResponseCode(401)
+          .setBody("""{"detail":"subscription_sharing_user_not_eligible"}""") to AnalysisFailure.ReauthenticationRequired,
       )
     for ((response, failure) in cases) {
       server.enqueue(response)
@@ -209,11 +226,59 @@ class ResponsesAnalysisClientTest {
   }
 
   @Test
+  fun `ストリーム途中の response_failed も同じ表で分類する`() = runTest {
+    val cases =
+      listOf(
+        "subscription_sharing_usage_limit_exceeded" to AnalysisFailure.UsageLimitReached,
+        "subscription_sharing_usage_unavailable" to AnalysisFailure.TemporarilyUnavailable,
+        "subscription_sharing_user_unavailable" to AnalysisFailure.TemporarilyUnavailable,
+        "subscription_sharing_user_not_eligible" to AnalysisFailure.AccountNotEligible,
+        "subscription_sharing_invalid_user" to AnalysisFailure.ReauthenticationRequired,
+        "chatpass_v2_invalid_authorization_context" to AnalysisFailure.Restricted,
+        "subscription_sharing_unsupported_capability" to AnalysisFailure.InvalidResponse,
+        // HTTP 状態が無いので、知らないコードは応答不正にする。
+        "some_future_code" to AnalysisFailure.InvalidResponse,
+      )
+    for ((code, failure) in cases) {
+      enqueueStream(
+        listOf(
+          event("""{"type":"response.created","response":{"status":"in_progress"}}"""),
+          event("""{"type":"response.output_text.delta","delta":"{\"cards\""}"""),
+          event("""{"type":"response.failed","response":{"status":"failed","error":{"code":"$code","message":"x"}}}"""),
+        )
+      )
+
+      assertEquals(code, AnalysisClientResult.Failed(failure), analyze())
+    }
+    assertEquals(cases.size, server.requestCount)
+  }
+
+  @Test
+  fun `unsupported_capability は応答不正にし、error_param を開発者向けに残す`() = runTest {
+    server.enqueue(
+      MockResponse()
+        .setResponseCode(400)
+        .setBody("""{"error":{"code":"subscription_sharing_unsupported_capability","param":"service_tier","message":"x"}}""")
+    )
+    enqueueStream(
+      listOf(
+        event(
+          """{"type":"response.failed","response":{"status":"failed","error":{"code":"subscription_sharing_unsupported_capability","param":"input[0].content[0]"}}}"""
+        )
+      )
+    )
+
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.InvalidResponse), analyze())
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.InvalidResponse), analyze())
+    assertEquals(listOf<String?>("service_tier", "input[0].content[0]"), unsupportedParams)
+  }
+
+  @Test
   fun `503 に Retry-After 0 が付いても送り直さない`() = runTest {
     server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
     enqueueStream(Sse.responsesEvents(AnalysisFixture.NoCard.content))
 
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.InvalidResponse), analyze())
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.TemporarilyUnavailable), analyze())
     assertEquals(1, server.requestCount)
   }
 

@@ -202,15 +202,21 @@ class SiwcSessionTest {
   }
 
   @Test
-  fun `付与スコープに chatgpt_tokens_use_direct が無ければ失敗する`() = runBlocking {
+  fun `付与スコープに chatgpt_tokens_use_direct が無ければ、サインインは残してプランを使わない状態にする`() = runBlocking {
     val partial = "openid profile email offline_access"
     val session = session()
 
     val result =
       session.signIn(approved(scope = partial, tokenBody = { tokenJson(scope = partial, idToken = idToken(it)) }))
 
-    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.InsufficientScope), result)
-    assertNoRegistration()
+    assertEquals(SiwcSignInResult.PlanUsageDeclined, result)
+    assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
+    assertFalse(session.isSignedIn.value)
+    assertEquals(SiwcTokens("access-1", "refresh-1", now + 3_600_000, partial), selected().tokens)
+    // 保存したトークンはプランの利用に使わない。
+    assertEquals(AccessTokenResult.PlanUsageDisabled, session.accessToken())
+    // プロセスを作り直しても同じ状態から始まる。
+    assertEquals(SiwcAuthState.PlanUsageDisabled, session().state.value)
   }
 
   @Test
@@ -219,17 +225,76 @@ class SiwcSessionTest {
       session()
         .signIn(approved(scope = "openid profile", tokenBody = { tokenJson(scope = null, idToken = idToken(it)) }))
 
-    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.InsufficientScope), result)
-    assertNoRegistration()
+    assertEquals(SiwcSignInResult.PlanUsageDeclined, result)
+    assertEquals("openid profile", selected().tokens!!.scope)
   }
 
   @Test
-  fun `認可サーバーが error を返したら失敗する`() = runBlocking {
-    val result =
-      session().signIn(browserRedirectingWith { mapOf("error" to "access_denied", "state" to it.getValue("state")) })
+  fun `同意を断られたら失敗にせず、プランを使わない状態にする`() = runBlocking {
+    val session = session()
 
-    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.AuthorizationFailed("access_denied")), result)
+    val result =
+      session.signIn(browserRedirectingWith { mapOf("error" to "access_denied", "state" to it.getValue("state")) })
+
+    assertEquals(SiwcSignInResult.PlanUsageDeclined, result)
+    assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
+    assertFalse(session.isSignedIn.value)
     assertEquals(0, tokenServer.requestCount)
+  }
+
+  @Test
+  fun `access_denied 以外の error は失敗にする`() = runBlocking {
+    val session = session()
+
+    val result =
+      session.signIn(browserRedirectingWith { mapOf("error" to "server_error", "state" to it.getValue("state")) })
+
+    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.AuthorizationFailed("server_error")), result)
+    assertEquals(SiwcAuthState.SignedOut, session.state.value)
+    assertEquals(0, tokenServer.requestCount)
+  }
+
+  @Test
+  fun `もう一度許可するときは保存済みの client_id と prompt=consent ですべてのスコープを求める`() = runBlocking {
+    store.stored = signedIn(expiresAt = now + 3_600_000).withTokens(SiwcTokens("access-0", "refresh-0", now + 3_600_000, "openid"))
+    val session = session()
+    assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
+    var authorizeQuery: Map<String, String> = emptyMap()
+
+    val result =
+      session.signIn(
+        browserRedirectingWith { query ->
+          authorizeQuery = query
+          tokenServer.enqueue(MockResponse().setBody(tokenJson(idToken = idToken(query.getValue("nonce")))))
+          mapOf("code" to "auth-code", "state" to query.getValue("state"), "scope" to GRANTED_SCOPE)
+        }
+      )
+
+    assertEquals(SiwcSignInResult.Success, result)
+    assertEquals(SiwcAuthState.SignedIn, session.state.value)
+    assertEquals(ISSUED_CLIENT_ID, authorizeQuery["client_id"])
+    assertFalse("agent_name_hint" in authorizeQuery)
+    assertEquals(HOST_ID, authorizeQuery["ext_agent_host_id"])
+    assertEquals("consent", authorizeQuery["prompt"])
+    assertEquals(Siwc.SCOPES.joinToString(" "), authorizeQuery["scope"])
+  }
+
+  @Test
+  fun `通常のサインインでは同意画面を強制しない`() = runBlocking {
+    var authorizeQuery: Map<String, String> = emptyMap()
+
+    val result =
+      session().signIn(
+        browserRedirectingWith { query ->
+          authorizeQuery = query
+          tokenServer.enqueue(MockResponse().setBody(tokenJson(idToken = idToken(query.getValue("nonce")))))
+          mapOf("code" to "auth-code", "state" to query.getValue("state"), "client_id" to ISSUED_CLIENT_ID)
+        }
+      )
+
+    assertEquals(SiwcSignInResult.Success, result)
+    assertEquals(Siwc.DYNAMIC_CLIENT_ID, authorizeQuery["client_id"])
+    assertFalse("prompt" in authorizeQuery)
   }
 
   @Test
@@ -488,12 +553,14 @@ class SiwcSessionTest {
   }
 
   @Test
-  fun `更新でスコープが外れたら再サインインを促す`() = runBlocking {
+  fun `更新でスコープが外れたら、トークンは残してプランを使わない状態にする`() = runBlocking {
     store.stored = signedIn(expiresAt = now - 1)
     tokenServer.enqueue(MockResponse().setBody(tokenJson(scope = "openid")))
+    val session = session()
 
-    assertEquals(AccessTokenResult.ReauthRequired, session().accessToken())
-    assertNull(selected().tokens)
+    assertEquals(AccessTokenResult.PlanUsageDisabled, session.accessToken())
+    assertEquals("openid", selected().tokens!!.scope)
+    assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
   }
 
   @Test

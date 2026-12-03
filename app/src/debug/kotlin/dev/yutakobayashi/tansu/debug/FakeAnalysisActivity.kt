@@ -100,7 +100,9 @@ class FakeAnalysisActivity : ComponentActivity() {
     val FAILURES =
       mapOf(
         "usage-limit" to AnalysisFailure.UsageLimitReached,
-        "plan-unavailable" to AnalysisFailure.PlanUnavailable,
+        "temporarily-unavailable" to AnalysisFailure.TemporarilyUnavailable,
+        "account-not-eligible" to AnalysisFailure.AccountNotEligible,
+        "restricted" to AnalysisFailure.Restricted,
         "reauthentication" to AnalysisFailure.ReauthenticationRequired,
       )
   }

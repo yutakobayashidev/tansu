@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
  * サインイン済みなら、トークンと [model] を [ResponsesAnalysisClient] に束ねて返す。
  * トークンは解析のたびに送信直前で [accessToken] から受け取る。期限が近ければ [SiwcSession.accessToken] が更新してから返す。
  * 自動リトライはしないので、401 を受けても強制更新して送り直すことはしない。接続先がトークンを拒否したら
- * [rejectAccessToken] に渡し、再サインインが要る状態にする。設定画面のサインイン状態を、解析の失敗の案内と揃えるため。
+ * [rejectAccessToken] に渡し、再サインインが要る状態にする。拒否は 401 など再サインインで直るものに限り、
+ * 403 や 503 では資格情報を残す。設定画面のサインイン状態を、解析の失敗の案内と揃えるため。
  */
 class SiwcAuthMethod(
   /** サインイン済みか。[SiwcSession.isSignedIn] を渡す。 */
@@ -42,8 +43,11 @@ class SiwcAuthMethod(
               rejectAccessToken(token.accessToken)
             }
           }
+        // PlanUsageDisabled は設定の SIWC の欄で、もう一度許可するか API キーの接続に切り替える。
+        // isReady が false になるので、ここへ来るのは解析を始めた後で状態が変わった場合だけである。
         AccessTokenResult.SignedOut,
-        AccessTokenResult.ReauthRequired -> AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired)
+        AccessTokenResult.ReauthRequired,
+        AccessTokenResult.PlanUsageDisabled -> AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired)
         AccessTokenResult.TemporarilyUnavailable -> AnalysisClientResult.Failed(AnalysisFailure.Network)
       }
     }
