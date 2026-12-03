@@ -10,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -19,9 +20,43 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.Json
 
 /**
- * 保存する SIWC の資格情報。
+ * 保存する SIWC の状態。端末（このインストール）の識別子と、発行済みの client_id ごとの登録を持つ。
  *
- * [tokens] が `null` で [clientId] だけが残っているのは、更新に失敗して再サインインを待っている状態である。
+ * 公式の手順に合わせて登録は client_id と検証済みの `sub` ごとに分けて持つが、tansu が使うのは
+ * [selected] の 1 件だけで、別の登録へ切り替える手段は用意していない。
+ */
+data class SiwcStoredState(
+  /**
+   * `ext_agent_host_id`。最初のサインインの前に 1 回だけ作り、サインアウトしても消さない。
+   * 端末の識別子を保存する前の形式から読んだ場合だけ `null` になる。
+   */
+  val hostId: String?,
+  val registrations: List<SiwcCredentials> = emptyList(),
+  /** サインインと解析に使う登録の client_id。 */
+  val selectedClientId: String? = null,
+) {
+  val selected: SiwcCredentials?
+    get() = registrations.firstOrNull { it.clientId == selectedClientId }
+
+  /** [registration] と同じ client_id の登録を置き換える。無ければ末尾に加える。 */
+  fun withRegistration(registration: SiwcCredentials): SiwcStoredState {
+    val index = registrations.indexOfFirst { it.clientId == registration.clientId }
+    val updated =
+      if (index < 0) registrations + registration
+      else registrations.toMutableList().also { it[index] = registration }
+    return copy(registrations = updated)
+  }
+
+  override fun toString(): String =
+    "SiwcStoredState(hostId=${if (hostId == null) "null" else "***"}, registrations=$registrations, " +
+      "selectedClientId=${if (selectedClientId == null) "null" else "***"})"
+}
+
+/**
+ * 発行済みの client_id 1 つ分の登録と、その資格情報。
+ *
+ * [tokens] が `null` のときは、[idToken] が残っていれば更新に失敗して再サインインを待っている状態、
+ * [idToken] も無ければサインアウトした状態である。どちらの場合も client_id とアカウントは次のサインインに使う。
  */
 data class SiwcCredentials(
   /** コールバックで返った発行済みの client_id（`oaiapp_...`）。`dynamic_agent_client` は入れない。 */
@@ -29,25 +64,30 @@ data class SiwcCredentials(
   val tokens: SiwcTokens?,
   /** 検証済みの ID トークンから取ったアカウント。ID トークンを検証する前に保存した資格情報では `null`。 */
   val account: SiwcAccount? = null,
+  /**
+   * 直近のサインインで検証した ID トークン。次回のサインインで `id_token_hint` に渡す。
+   * 期限が切れていても識別には使える。サインアウトで消す。
+   */
+  val idToken: String? = null,
 ) {
-  override fun toString(): String = "SiwcCredentials(clientId=***, tokens=$tokens, account=$account)"
+  override fun toString(): String =
+    "SiwcCredentials(clientId=***, tokens=$tokens, account=$account, " +
+      "idToken=${if (idToken == null) "null" else "***"})"
 }
 
 /**
  * サインインで検証した ID トークンのアカウント。
  *
  * 再サインインでは [subject] が一致するかを確かめてから資格情報を置き換える。
- * [idToken] は次回のサインインで `id_token_hint` に渡すために残す。期限が切れていても識別には使える。
  */
 data class SiwcAccount(
   val issuer: String,
   /** ID トークンの `sub`。アカウントの識別子。 */
   val subject: String,
-  /** 表示用。ID トークンに無ければ `null`。 */
+  /** 表示と `login_hint` に使う。ID トークンに無ければ `null`。 */
   val email: String?,
-  val idToken: String,
 ) {
-  override fun toString(): String = "SiwcAccount(issuer=$issuer, subject=***, email=***, idToken=***)"
+  override fun toString(): String = "SiwcAccount(issuer=$issuer, subject=***, email=***)"
 }
 
 data class SiwcTokens(
@@ -62,12 +102,12 @@ data class SiwcTokens(
       "expiresAtMillis=$expiresAtMillis, scope=$scope)"
 }
 
-/** [SiwcCredentials] の保存先。実装は平文を残さない。 */
+/** [SiwcStoredState] の保存先。実装は平文を残さない。 */
 interface SiwcCredentialStore {
   /** 保存が無い、または読めない（鍵が失われた）なら `null`。読めない値は消す。 */
-  fun read(): SiwcCredentials?
+  fun read(): SiwcStoredState?
 
-  fun write(credentials: SiwcCredentials)
+  fun write(state: SiwcStoredState)
 
   fun clear()
 }
@@ -81,14 +121,17 @@ interface SiwcCipher {
 }
 
 /**
- * 資格情報を JSON にまとめ、[SiwcCipher] で暗号化した 1 つの値として SharedPreferences に置く。
+ * 状態を JSON にまとめ、[SiwcCipher] で暗号化した 1 つの値として SharedPreferences に置く。
+ *
+ * 鍵が失われて読めなくなったら、端末の識別子ごと消す。鍵は端末の外へ出ないので、
+ * 読めない値はほかの端末から持ち込まれたものとみなし、識別子も作り直してよい。
  */
 class SharedPreferencesSiwcCredentialStore(
   private val preferences: SharedPreferences,
   private val cipher: SiwcCipher,
 ) : SiwcCredentialStore {
 
-  override fun read(): SiwcCredentials? {
+  override fun read(): SiwcStoredState? {
     val encrypted = preferences.getString(KEY_ENCRYPTED, null) ?: return null
     val decoded = runCatching { decode(cipher.decrypt(encrypted)) }.getOrNull()
     if (decoded == null) {
@@ -98,8 +141,8 @@ class SharedPreferencesSiwcCredentialStore(
     return decoded
   }
 
-  override fun write(credentials: SiwcCredentials) {
-    val encrypted = cipher.encrypt(encode(credentials))
+  override fun write(state: SiwcStoredState) {
+    val encrypted = cipher.encrypt(encode(state))
     preferences.edit(commit = true) { putString(KEY_ENCRYPTED, encrypted) }
   }
 
@@ -110,48 +153,68 @@ class SharedPreferencesSiwcCredentialStore(
   companion object {
     const val FILE_NAME = "siwc_credentials"
     private const val KEY_ENCRYPTED = "credentials_encrypted"
+    private const val KEY_REGISTRATIONS = "registrations"
 
-    internal fun encode(credentials: SiwcCredentials): String =
+    internal fun encode(state: SiwcStoredState): String =
       buildJsonObject {
-          put("client_id", credentials.clientId)
-          credentials.tokens?.let { tokens ->
-            put("access_token", tokens.accessToken)
-            tokens.refreshToken?.let { put("refresh_token", it) }
-            put("expires_at", tokens.expiresAtMillis)
-            tokens.scope?.let { put("scope", it) }
-          }
-          credentials.account?.let { account ->
-            put("issuer", account.issuer)
-            put("subject", account.subject)
-            account.email?.let { put("email", it) }
-            put("id_token", account.idToken)
-          }
+          state.hostId?.let { put("ext_agent_host_id", it) }
+          state.selectedClientId?.let { put("selected_client_id", it) }
+          put(KEY_REGISTRATIONS, JsonArray(state.registrations.map(::encodeRegistration)))
         }
         .toString()
 
-    internal fun decode(text: String): SiwcCredentials? {
+    private fun encodeRegistration(credentials: SiwcCredentials): JsonObject = buildJsonObject {
+      put("client_id", credentials.clientId)
+      credentials.tokens?.let { tokens ->
+        put("access_token", tokens.accessToken)
+        tokens.refreshToken?.let { put("refresh_token", it) }
+        put("expires_at", tokens.expiresAtMillis)
+        tokens.scope?.let { put("scope", it) }
+      }
+      credentials.account?.let { account ->
+        put("issuer", account.issuer)
+        put("subject", account.subject)
+        account.email?.let { put("email", it) }
+      }
+      credentials.idToken?.let { put("id_token", it) }
+    }
+
+    /**
+     * 登録を 1 件だけ最上位に置いていた以前の形式も読む。その場合は端末の識別子が無く、
+     * その登録を選択中として扱う。
+     */
+    internal fun decode(text: String): SiwcStoredState? {
       val obj = Json.parseToJsonElement(text) as? JsonObject ?: return null
-      fun string(key: String) = (obj[key] as? JsonPrimitive)?.contentOrNull
-      val clientId = string("client_id") ?: return null
-      val accessToken = string("access_token")
+      val registrations = obj[KEY_REGISTRATIONS]
+      if (registrations == null) {
+        val legacy = decodeRegistration(obj) ?: return null
+        return SiwcStoredState(hostId = null, registrations = listOf(legacy), selectedClientId = legacy.clientId)
+      }
+      val list = (registrations as? JsonArray)?.map { (it as? JsonObject)?.let(::decodeRegistration) } ?: return null
+      return SiwcStoredState(
+        hostId = obj.string("ext_agent_host_id"),
+        registrations = list.filterNotNull(),
+        selectedClientId = obj.string("selected_client_id"),
+      )
+    }
+
+    private fun decodeRegistration(obj: JsonObject): SiwcCredentials? {
+      val clientId = obj.string("client_id") ?: return null
+      val accessToken = obj.string("access_token")
       val expiresAt = (obj["expires_at"] as? JsonPrimitive)?.longOrNull
       val tokens =
         if (accessToken != null && expiresAt != null) {
-          SiwcTokens(accessToken, string("refresh_token"), expiresAt, string("scope"))
+          SiwcTokens(accessToken, obj.string("refresh_token"), expiresAt, obj.string("scope"))
         } else {
           null
         }
-      val issuer = string("issuer")
-      val subject = string("subject")
-      val idToken = string("id_token")
-      val account =
-        if (issuer != null && subject != null && idToken != null) {
-          SiwcAccount(issuer, subject, string("email"), idToken)
-        } else {
-          null
-        }
-      return SiwcCredentials(clientId, tokens, account)
+      val issuer = obj.string("issuer")
+      val subject = obj.string("subject")
+      val account = if (issuer != null && subject != null) SiwcAccount(issuer, subject, obj.string("email")) else null
+      return SiwcCredentials(clientId, tokens, account, obj.string("id_token"))
     }
+
+    private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
   }
 }
 

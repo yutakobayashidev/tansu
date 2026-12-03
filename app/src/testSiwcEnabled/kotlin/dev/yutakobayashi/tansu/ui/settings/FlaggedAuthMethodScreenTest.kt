@@ -154,7 +154,7 @@ class FlaggedAuthMethodScreenTest {
 
   @Test
   fun siwcSettings_showAccountMismatchGuidanceWhenReauthenticating() {
-    // 再サインインで別のアカウントが選ばれたら、サインアウトしてからやり直すよう案内する。
+    // 再サインインで別のアカウントが選ばれたら、前回と同じアカウントを選ぶよう案内する。
     composeTestRule.setContent {
       TansuTheme {
         SiwcSettingsContent(
