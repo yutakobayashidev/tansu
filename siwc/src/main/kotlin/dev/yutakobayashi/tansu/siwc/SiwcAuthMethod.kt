@@ -8,22 +8,39 @@ import dev.yutakobayashi.tansu.data.auth.AuthMethod
 /**
  * ChatGPT アカウントでサインインして接続する方式。
  *
- * サインイン済みなら、[session] のトークンと [model] を [ResponsesAnalysisClient] に束ねて返す。
- * トークンは解析のたびに送信直前で [SiwcSession.freshAccessToken] から受け取り、期限切れなら更新させる。
+ * サインイン済みなら、トークンと [model] を [ResponsesAnalysisClient] に束ねて返す。
+ * トークンは解析のたびに送信直前で [accessToken] から受け取る。期限が近ければ [SiwcSession.accessToken] が更新してから返す。
+ * 自動リトライはしないので、401 を受けても強制更新して送り直すことはしない。
  */
 class SiwcAuthMethod(
-  private val session: SiwcSession,
+  private val authState: () -> SiwcAuthState,
+  private val accessToken: suspend () -> AccessTokenResult,
   private val model: suspend () -> String = { Siwc.DEFAULT_MODEL },
   private val client: ResponsesAnalysisClient = ResponsesAnalysisClient(),
 ) : AuthMethod {
+  constructor(
+    session: SiwcSession,
+    model: suspend () -> String = { Siwc.DEFAULT_MODEL },
+    client: ResponsesAnalysisClient = ResponsesAnalysisClient(),
+  ) : this({ session.state.value }, { session.accessToken() }, model, client)
+
   override val id: String = Siwc.AUTH_METHOD_ID
 
   override suspend fun analysisClient(): AnalysisClient? {
-    if (!session.isSignedIn()) return null
+    if (authState() != SiwcAuthState.SignedIn) return null
     val model = model()
     return AnalysisClient { image ->
-      val token = session.freshAccessToken() ?: return@AnalysisClient AnalysisClientResult.Failed(AnalysisFailure.Authentication)
-      client.analyze(token, model, image)
+      when (val token = accessToken()) {
+        is AccessTokenResult.Available -> client.analyze(token.accessToken, model, image)
+        AccessTokenResult.SignedOut,
+        AccessTokenResult.ReauthRequired -> AnalysisClientResult.Failed(AnalysisFailure.Authentication)
+        AccessTokenResult.TemporarilyUnavailable -> AnalysisClientResult.Failed(AnalysisFailure.Network)
+      }
     }
+  }
+
+  companion object {
+    /** サインインしていない状態で固定した方式。サインインの画面をまだ配線していないビルドで登録する。 */
+    fun signedOut(): SiwcAuthMethod = SiwcAuthMethod({ SiwcAuthState.SignedOut }, { AccessTokenResult.SignedOut })
   }
 }

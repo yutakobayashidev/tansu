@@ -31,35 +31,37 @@ class SiwcAuthMethodTest {
     server.shutdown()
   }
 
-  /** 呼ばれるたびに次のトークンを返す。期限切れのたびに更新される状況を表す。 */
-  private class RotatingSession(private val signedIn: Boolean, private val tokens: ArrayDeque<String?>) : SiwcSession {
-    var refreshes = 0
+  /** 呼ばれるたびに次の結果を返す。期限切れのたびに更新される状況を表す。 */
+  private class RotatingTokens(private val results: ArrayDeque<AccessTokenResult>) {
+    var calls = 0
 
-    override suspend fun isSignedIn(): Boolean = signedIn
-
-    override suspend fun freshAccessToken(): String? {
-      refreshes += 1
-      return tokens.removeFirstOrNull()
+    fun next(): AccessTokenResult {
+      calls += 1
+      return results.removeFirst()
     }
   }
 
-  private fun method(session: SiwcSession) =
+  private fun method(state: SiwcAuthState, tokens: RotatingTokens = RotatingTokens(ArrayDeque())) =
     SiwcAuthMethod(
-      session,
+      authState = { state },
+      accessToken = { tokens.next() },
       model = { "model-fixture" },
       client = ResponsesAnalysisClient(endpoint = server.url("/v1/responses"), connectTimeoutMillis = 2_000, callTimeoutMillis = 2_000),
     )
 
   @Test
   fun `サインインしていなければ解析クライアントを返さない`() = runTest {
-    assertNull(method(SiwcSession.SignedOut).analysisClient())
+    assertNull(SiwcAuthMethod.signedOut().analysisClient())
+    assertNull(method(SiwcAuthState.SignedOut).analysisClient())
+    assertNull(method(SiwcAuthState.ReauthRequired).analysisClient())
+    assertNull(method(SiwcAuthState.SigningIn).analysisClient())
   }
 
   @Test
   fun `送信の直前にトークンを受け取り、解析ごとに更新後の値を送る`() = runTest {
-    val session = RotatingSession(signedIn = true, tokens = ArrayDeque(listOf("token-1", "token-2")))
-    val client = method(session).analysisClient()!!
-    assertEquals(0, session.refreshes)
+    val tokens = RotatingTokens(ArrayDeque(listOf(AccessTokenResult.Available("token-1"), AccessTokenResult.Available("token-2"))))
+    val client = method(SiwcAuthState.SignedIn, tokens).analysisClient()!!
+    assertEquals(0, tokens.calls)
     server.enqueue(Sse.response(Sse.responsesEvents(AnalysisFixture.NoCard.content)))
     server.enqueue(Sse.response(Sse.responsesEvents(AnalysisFixture.JapaneseSingle.content)))
 
@@ -71,16 +73,22 @@ class SiwcAuthMethodTest {
     assertEquals("Bearer token-1", first.getHeader("Authorization"))
     assertEquals("Bearer token-2", second.getHeader("Authorization"))
     assertEquals("model-fixture", Json.parseToJsonElement(first.body.readUtf8()).jsonObject["model"]!!.jsonPrimitive.content)
-    assertEquals(2, session.refreshes)
+    assertEquals(2, tokens.calls)
   }
 
   @Test
-  fun `トークンを更新できなければ送らずに認証の失敗にする`() = runTest {
-    val session = RotatingSession(signedIn = true, tokens = ArrayDeque(listOf(null)))
+  fun `トークンを得られなければ送らずに失敗にする`() = runTest {
+    val cases =
+      listOf(
+        AccessTokenResult.ReauthRequired to AnalysisFailure.Authentication,
+        AccessTokenResult.SignedOut to AnalysisFailure.Authentication,
+        AccessTokenResult.TemporarilyUnavailable to AnalysisFailure.Network,
+      )
+    for ((token, failure) in cases) {
+      val result = method(SiwcAuthState.SignedIn, RotatingTokens(ArrayDeque(listOf(token)))).analysisClient()!!.analyze(image)
 
-    val result = method(session).analysisClient()!!.analyze(image)
-
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Authentication), result)
+      assertEquals(AnalysisClientResult.Failed(failure), result)
+    }
     assertEquals(0, server.requestCount)
   }
 }
