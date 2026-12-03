@@ -5,6 +5,8 @@ import dev.yutakobayashi.tansu.siwc.SiwcAuthState
 import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
 import dev.yutakobayashi.tansu.siwc.SiwcModelStore
 import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcomeStore
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
 import dev.yutakobayashi.tansu.siwc.SiwcSignOutResult
@@ -41,6 +43,16 @@ class SiwcSettingsViewModelTest {
         stored = model
       }
     }
+  private val welcomeStore =
+    object : SiwcPlanWelcomeStore {
+      var dismissed = false
+
+      override fun isDismissed(): Boolean = dismissed
+
+      override fun markDismissed() {
+        dismissed = true
+      }
+    }
   private var modelsResult: SiwcModelsResult = SiwcModelsResult.Success(listOf("vision-a", "gpt-6.2-sol"))
   private var listCalls = 0
   private var signOutCalls = 0
@@ -69,6 +81,7 @@ class SiwcSettingsViewModelTest {
       isSigningOut = isSigningOut,
       lastSignOutResult = lastSignOutResult,
       signOut = { signOutCalls += 1 },
+      planWelcome = SiwcPlanWelcome(welcomeStore),
     )
 
   @Test
@@ -147,6 +160,39 @@ class SiwcSettingsViewModelTest {
 
     viewModel.signOut()
     assertEquals(1, signOutCalls)
+  }
+
+  @Test
+  fun `初回のサインインに成功したときだけ、プランを使う案内を出す`() = runTest {
+    val viewModel = viewModel()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+
+    assertFalse(viewModel.uiState.value.isPlanWelcomeVisible)
+    lastResult.value = SiwcSignInResult.PlanUsageDeclined
+    assertFalse(viewModel.uiState.value.isPlanWelcomeVisible)
+
+    authState.value = SiwcAuthState.SignedIn
+    lastResult.value = SiwcSignInResult.Success
+    assertTrue(viewModel.uiState.value.isPlanWelcomeVisible)
+
+    viewModel.dismissPlanWelcome()
+    assertFalse(viewModel.uiState.value.isPlanWelcomeVisible)
+    assertTrue(welcomeStore.dismissed)
+
+    // サインアウトしてサインインし直しても出さない。
+    lastResult.value = null
+    lastResult.value = SiwcSignInResult.Success
+    assertFalse(viewModel.uiState.value.isPlanWelcomeVisible)
+  }
+
+  @Test
+  fun `案内を閉じたことはプロセスをまたいで保つ`() = runTest {
+    welcomeStore.dismissed = true
+    lastResult.value = SiwcSignInResult.Success
+    val viewModel = viewModel()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+
+    assertFalse(viewModel.uiState.value.isPlanWelcomeVisible)
   }
 
   @Test

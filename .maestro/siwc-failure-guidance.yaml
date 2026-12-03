@@ -29,7 +29,7 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: ".*利用上限に達しました.*"
     timeout: 10000
-- assertVisible: ChatGPT の使用量を開く
+- assertVisible: 使用量を管理
 - assertVisible: 設定を開く
 - assertVisible: もう一度解析
 - assertNotVisible: ".*時間をおくと、また解析できます.*"

@@ -2,6 +2,7 @@ package dev.yutakobayashi.tansu.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dev.yutakobayashi.tansu.R
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
@@ -23,3 +24,9 @@ internal fun authMethodLabel(id: String): String =
 internal fun settingsRequiredBody(id: String): String =
   (if (id == ByoAuthMethod.ID) null else flaggedSettingsRequiredBody(id))
     ?: stringResource(R.string.settings_required_body)
+
+/** 解析ボタンの近くに出す、解析に使う認証方式の表示。BYO では何も出さない。 */
+@Composable
+internal fun AnalysisAuthMethodNotice(id: String, modifier: Modifier = Modifier) {
+  if (id != ByoAuthMethod.ID) FlaggedAnalysisAuthMethodNotice(id, modifier)
+}

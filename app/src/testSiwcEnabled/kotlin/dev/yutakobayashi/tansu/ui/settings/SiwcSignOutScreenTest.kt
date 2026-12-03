@@ -18,6 +18,8 @@ import dev.yutakobayashi.tansu.siwc.SiwcEndpoints
 import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
 import dev.yutakobayashi.tansu.siwc.SiwcModelStore
 import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcomeStore
 import dev.yutakobayashi.tansu.siwc.SiwcRevocationClient
 import dev.yutakobayashi.tansu.siwc.SiwcSession
 import dev.yutakobayashi.tansu.siwc.SiwcSignInLauncher
@@ -120,6 +122,7 @@ class SiwcSignOutScreenTest {
         isSigningOut = launcher.isSigningOut,
         lastSignOutResult = launcher.lastSignOutResult,
         signOut = launcher::signOut,
+        planWelcome = SiwcPlanWelcome(DismissedPlanWelcomeStore),
       )
     composeTestRule.setContent {
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -184,6 +187,13 @@ class SiwcSignOutScreenTest {
     override fun read(): String? = null
 
     override fun write(model: String) = Unit
+  }
+
+  /** サインアウトの確認に関係しないので、初回の案内は閉じた扱いにする。 */
+  private object DismissedPlanWelcomeStore : SiwcPlanWelcomeStore {
+    override fun isDismissed(): Boolean = true
+
+    override fun markDismissed() = Unit
   }
 
   private companion object {

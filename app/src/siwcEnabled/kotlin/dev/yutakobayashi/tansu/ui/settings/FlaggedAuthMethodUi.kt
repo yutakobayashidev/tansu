@@ -1,6 +1,7 @@
 package dev.yutakobayashi.tansu.ui.settings
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,7 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -39,6 +43,7 @@ import dev.yutakobayashi.tansu.data.auth.SiwcDependencies
 import dev.yutakobayashi.tansu.siwc.Siwc
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
+import dev.yutakobayashi.tansu.ui.review.CHATGPT_USAGE_URL
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 
 // `tansu.siwc=true` のビルドに入る。SIWC の設定と文言はこの source set にだけ置く（ADR 0006）。
@@ -61,6 +66,33 @@ internal fun FlaggedAuthMethodSettings(
 }
 
 @Composable
+internal fun FlaggedAnalysisAuthMethodNotice(id: String, modifier: Modifier = Modifier) {
+  if (id == Siwc.AUTH_METHOD_ID) UsingChatGptPlanNotice(modifier)
+}
+
+/** 解析ボタンの近くに出す「ChatGPT のプランを使用中」と「使用量を管理」（UI/UX ガイドラインの「Using ChatGPT plan」）。 */
+@Composable
+internal fun UsingChatGptPlanNotice(modifier: Modifier = Modifier) {
+  val uriHandler = LocalUriHandler.current
+  Row(
+    modifier = modifier.fillMaxWidth().testTag(SiwcSettingsTestTags.USING_PLAN),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      stringResource(R.string.siwc_using_plan),
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.weight(1f),
+    )
+    TextButton(
+      onClick = { uriHandler.openUri(CHATGPT_USAGE_URL) },
+      modifier = Modifier.testTag(SiwcSettingsTestTags.USING_PLAN_MANAGE_USAGE),
+    ) {
+      Text(stringResource(R.string.manage_usage))
+    }
+  }
+}
+
+@Composable
 private fun SiwcSettings(onUseApiKey: () -> Unit, modifier: Modifier = Modifier) {
   val siwc = SiwcDependencies.get(LocalContext.current)
   val viewModel: SiwcSettingsViewModel = viewModel {
@@ -74,6 +106,7 @@ private fun SiwcSettings(onUseApiKey: () -> Unit, modifier: Modifier = Modifier)
       isSigningOut = siwc.launcher.isSigningOut,
       lastSignOutResult = siwc.launcher.lastSignOutResult,
       signOut = siwc.launcher::signOut,
+      planWelcome = siwc.planWelcome,
     )
   }
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -87,6 +120,7 @@ private fun SiwcSettings(onUseApiKey: () -> Unit, modifier: Modifier = Modifier)
     onSelectModel = viewModel::selectModel,
     onReloadModels = viewModel::reloadModels,
     onUseApiKey = onUseApiKey,
+    onDismissPlanWelcome = viewModel::dismissPlanWelcome,
     modifier = modifier,
   )
 }
@@ -102,6 +136,7 @@ internal fun SiwcSettingsContent(
   onSelectModel: (String) -> Unit,
   onReloadModels: () -> Unit,
   onUseApiKey: () -> Unit,
+  onDismissPlanWelcome: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -199,6 +234,7 @@ internal fun SiwcSettingsContent(
     if (uiState.isSignedIn && uiState.models == SiwcModelsState.Failed) {
       TextButton(onClick = onReloadModels) { Text(stringResource(R.string.siwc_model_reload)) }
     }
+    ManageUsage()
   }
 
   if (uiState.isConsentVisible) {
@@ -215,19 +251,68 @@ internal fun SiwcSettingsContent(
       modifier = Modifier.testTag(SiwcSettingsTestTags.CONSENT),
     )
   }
+
+  if (uiState.isPlanWelcomeVisible) {
+    AlertDialog(
+      onDismissRequest = onDismissPlanWelcome,
+      title = { Text(stringResource(R.string.siwc_plan_welcome_title)) },
+      text = { Text(stringResource(R.string.siwc_plan_welcome_body)) },
+      confirmButton = {
+        TextButton(onClick = onDismissPlanWelcome, modifier = Modifier.testTag(SiwcSettingsTestTags.PLAN_WELCOME_OK)) {
+          Text(stringResource(R.string.siwc_plan_welcome_ok))
+        }
+      },
+      modifier = Modifier.testTag(SiwcSettingsTestTags.PLAN_WELCOME),
+    )
+  }
+}
+
+/** ChatGPT の使用量の設定へのリンク（UI/UX ガイドラインの「Manage usage」）。 */
+@Composable
+private fun ManageUsage() {
+  val uriHandler = LocalUriHandler.current
+  Column {
+    Text(stringResource(R.string.siwc_usage_description), style = MaterialTheme.typography.bodyMedium)
+    TextButton(
+      onClick = { uriHandler.openUri(CHATGPT_USAGE_URL) },
+      modifier = Modifier.testTag(SiwcSettingsTestTags.MANAGE_USAGE),
+    ) {
+      Text(stringResource(R.string.manage_usage))
+    }
+  }
+}
+
+/**
+ * サインインのボタン。公式のボタン形式（黒地または白地に「Continue with ChatGPT」）に合わせる。
+ *
+ * ChatGPT のロゴは、OpenAI のブランドガイドラインが許可なく使うことを禁じているので付けない。
+ */
+@Composable
+private fun ContinueWithChatGptButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+  val dark = isSystemInDarkTheme()
+  Button(
+    onClick = onClick,
+    enabled = enabled,
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = if (dark) Color.White else Color.Black,
+        contentColor = if (dark) Color.Black else Color.White,
+      ),
+    modifier = modifier,
+  ) {
+    Text(stringResource(R.string.siwc_sign_in))
+  }
 }
 
 @Composable
 private fun SignInRow(uiState: SiwcSettingsUiState, onSignIn: () -> Unit, onSignOut: () -> Unit) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     if (!uiState.isSignedIn) {
-      Button(
+      ContinueWithChatGptButton(
         onClick = onSignIn,
         enabled = uiState.authState != SiwcAuthState.SigningIn,
         modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_IN),
-      ) {
-        Text(stringResource(R.string.siwc_sign_in))
-      }
+      )
     }
     // 再サインインを待つ間も、保存済みのアカウントを消して別のアカウントに切り替えられるようにする。
     if (uiState.isSignedIn || uiState.authState == SiwcAuthState.ReauthRequired) {
@@ -313,6 +398,11 @@ object SiwcSettingsTestTags {
   const val PLAN_USAGE_DISABLED = "siwc_plan_usage_disabled"
   const val USE_API_KEY = "siwc_use_api_key"
   const val ALLOW_AGAIN = "siwc_allow_again"
+  const val MANAGE_USAGE = "siwc_manage_usage"
+  const val PLAN_WELCOME = "siwc_plan_welcome"
+  const val PLAN_WELCOME_OK = "siwc_plan_welcome_ok"
+  const val USING_PLAN = "siwc_using_plan"
+  const val USING_PLAN_MANAGE_USAGE = "siwc_using_plan_manage_usage"
 }
 
 @Preview(showBackground = true)
@@ -412,4 +502,27 @@ private fun SiwcSettingsAccountMismatchPreview() {
       {},
     )
   }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SiwcSettingsPlanWelcomePreview() {
+  TansuTheme {
+    SiwcSettingsContent(
+      SiwcSettingsUiState(authState = SiwcAuthState.SignedIn, model = Siwc.DEFAULT_MODEL, isPlanWelcomeVisible = true),
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun UsingChatGptPlanNoticePreview() {
+  TansuTheme { UsingChatGptPlanNotice() }
 }

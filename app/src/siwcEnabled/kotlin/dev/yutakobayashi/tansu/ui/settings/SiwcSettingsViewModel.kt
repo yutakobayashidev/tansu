@@ -6,6 +6,7 @@ import dev.yutakobayashi.tansu.siwc.AccessTokenResult
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
 import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
 import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
 import dev.yutakobayashi.tansu.siwc.SiwcSignOutResult
@@ -37,6 +38,8 @@ data class SiwcSettingsUiState(
   val models: SiwcModelsState = SiwcModelsState.Idle,
   /** サインイン前の説明（同意画面）を出しているか。 */
   val isConsentVisible: Boolean = false,
+  /** 初回サインインの案内（ChatGPT のプランを使うことの説明）を出しているか。 */
+  val isPlanWelcomeVisible: Boolean = false,
   /** サインアウト（ChatGPT 側の revoke を含む）が進行中か。 */
   val isSigningOut: Boolean = false,
   /** 直近のサインアウトで、ChatGPT 側の接続の解除を確かめられなかったか。 */
@@ -68,10 +71,17 @@ class SiwcSettingsViewModel(
   isSigningOut: StateFlow<Boolean>,
   lastSignOutResult: StateFlow<SiwcSignOutResult?>,
   private val signOut: () -> Unit,
+  private val planWelcome: SiwcPlanWelcome,
 ) : ViewModel() {
   private val models = MutableStateFlow<SiwcModelsState>(SiwcModelsState.Idle)
   private val isConsentVisible = MutableStateFlow(false)
   private var loading: Job? = null
+
+  // サインインに成功し、案内をまだ閉じていなければ出す。閉じたら保存し、以後のサインインでは出さない。
+  private val isPlanWelcomeVisible =
+    combine(lastSignInResult, planWelcome.isDismissed) { result, dismissed ->
+      result == SiwcSignInResult.Success && !dismissed
+    }
 
   val uiState: StateFlow<SiwcSettingsUiState> =
     combine(authState, lastSignInResult, modelPreference.model, models, isConsentVisible) {
@@ -88,6 +98,7 @@ class SiwcSettingsViewModel(
           isConsentVisible = consent,
         )
       }
+      .combine(isPlanWelcomeVisible) { state, welcome -> state.copy(isPlanWelcomeVisible = welcome) }
       .combine(isSigningOut) { state, signingOut -> state.copy(isSigningOut = signingOut) }
       .combine(lastSignOutResult) { state, signOutResult ->
         state.copy(isRevocationUnconfirmed = signOutResult == SiwcSignOutResult.RevocationUnconfirmed)
@@ -125,6 +136,10 @@ class SiwcSettingsViewModel(
   fun acceptConsent(startSignIn: () -> Unit) {
     isConsentVisible.value = false
     startSignIn()
+  }
+
+  fun dismissPlanWelcome() {
+    planWelcome.dismiss()
   }
 
   /** サインアウトは画面の寿命と切り離すため、[signOut] に渡した関数がプロセスのスコープで行う。 */
