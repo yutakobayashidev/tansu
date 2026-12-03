@@ -11,6 +11,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -34,6 +35,11 @@ data class SiwcStoredState(
   val registrations: List<SiwcCredentials> = emptyList(),
   /** サインインと解析に使う登録の client_id。 */
   val selectedClientId: String? = null,
+  /**
+   * 同意画面でプランの利用を断った（`access_denied`）。トークンが無くても、再起動後に
+   * サインアウトではなく「プランを使わない」状態を出すために残す。サインインの成功とサインアウトで戻す。
+   */
+  val planUsageDeclined: Boolean = false,
 ) {
   val selected: SiwcCredentials?
     get() = registrations.firstOrNull { it.clientId == selectedClientId }
@@ -49,7 +55,7 @@ data class SiwcStoredState(
 
   override fun toString(): String =
     "SiwcStoredState(hostId=${if (hostId == null) "null" else "***"}, registrations=$registrations, " +
-      "selectedClientId=${if (selectedClientId == null) "null" else "***"})"
+      "selectedClientId=${if (selectedClientId == null) "null" else "***"}, planUsageDeclined=$planUsageDeclined)"
 }
 
 /**
@@ -154,11 +160,13 @@ class SharedPreferencesSiwcCredentialStore(
     const val FILE_NAME = "siwc_credentials"
     private const val KEY_ENCRYPTED = "credentials_encrypted"
     private const val KEY_REGISTRATIONS = "registrations"
+    private const val KEY_PLAN_USAGE_DECLINED = "plan_usage_declined"
 
     internal fun encode(state: SiwcStoredState): String =
       buildJsonObject {
           state.hostId?.let { put("ext_agent_host_id", it) }
           state.selectedClientId?.let { put("selected_client_id", it) }
+          if (state.planUsageDeclined) put(KEY_PLAN_USAGE_DECLINED, true)
           put(KEY_REGISTRATIONS, JsonArray(state.registrations.map(::encodeRegistration)))
         }
         .toString()
@@ -195,6 +203,7 @@ class SharedPreferencesSiwcCredentialStore(
         hostId = obj.string("ext_agent_host_id"),
         registrations = list.filterNotNull(),
         selectedClientId = obj.string("selected_client_id"),
+        planUsageDeclined = (obj[KEY_PLAN_USAGE_DECLINED] as? JsonPrimitive)?.booleanOrNull == true,
       )
     }
 
