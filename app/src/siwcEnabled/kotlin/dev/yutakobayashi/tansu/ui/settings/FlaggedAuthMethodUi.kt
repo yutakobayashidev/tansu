@@ -285,7 +285,7 @@ private fun ManageUsage() {
 /**
  * サインインのボタン。公式のボタン形式（黒地または白地に「Continue with ChatGPT」）に合わせる。
  *
- * ChatGPT のロゴは、OpenAI のブランドガイドラインが許可なく使うことを禁じているので付けない。
+ * ChatGPT のロゴは付けない（OpenAI の商標を使わないため。2026-12-04 に決定し、#64 に記録した）。
  */
 @Composable
 private fun ContinueWithChatGptButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {

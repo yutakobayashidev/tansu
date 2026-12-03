@@ -101,7 +101,7 @@ class SiwcAuthMethodTest {
       listOf(
         AccessTokenResult.ReauthRequired to AnalysisFailure.ReauthenticationRequired,
         AccessTokenResult.SignedOut to AnalysisFailure.ReauthenticationRequired,
-        AccessTokenResult.PlanUsageDisabled to AnalysisFailure.ReauthenticationRequired,
+        AccessTokenResult.PlanUsageDisabled to AnalysisFailure.PlanUsageNotAllowed,
         AccessTokenResult.TemporarilyUnavailable to AnalysisFailure.Network,
       )
     for ((token, failure) in cases) {

@@ -255,6 +255,15 @@ class SiwcSessionTest {
   }
 
   @Test
+  fun `端末の識別子が無い以前の形式でトークンが無ければ再サインインが必要にする`() = runBlocking {
+    store.stored = SiwcStoredState(hostId = null, registrations = listOf(SiwcCredentials(clientId = "oaiapp_legacy", tokens = null)), selectedClientId = "oaiapp_legacy")
+    val session = session()
+
+    assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
+    assertEquals(AccessTokenResult.ReauthRequired, session.accessToken())
+  }
+
+  @Test
   fun `access_denied 以外の error は失敗にする`() = runBlocking {
     val session = session()
 
