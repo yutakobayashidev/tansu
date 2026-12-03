@@ -11,6 +11,7 @@ import dev.yutakobayashi.tansu.appContainer
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClient
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientResult
+import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.ReadCard
 import kotlinx.coroutines.launch
 
@@ -30,16 +31,29 @@ import kotlinx.coroutines.launch
  * `fixture` は `three-people`（3 人）、`needs-attention`（`FN` 空と形式不正の `EMAIL`）、
  * `same-fn`（`FN` が一致する 2 人）、`no-card`（該当なし）、`alternate-script`（氏名を漢字とローマ字で併記した 1 人）。
  * 値はすべて架空。
+ *
+ * `fixture` の代わりに `failure` を渡すと、読み取り結果ではなくその失敗を返す。値は `usage-limit`（利用上限）、
+ * `plan-unavailable`（プラン未有効）、`reauthentication`（再サインインが必要）。失敗の案内（AC25）を確かめるのに使う。
  */
 class FakeAnalysisActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     val fixture = intent.data?.getQueryParameter("fixture")
+    val failure = intent.data?.getQueryParameter("failure")
+    val name = failure ?: fixture
     lifecycleScope.launch {
-      val result = runCatching { install(requireNotNull(FIXTURES[fixture]) { "Unknown fixture: $fixture" }) }
-      result.exceptionOrNull()?.let { Log.e(TAG, "Failed to install fake analysis $fixture", it) }
+      val result = runCatching {
+        install(
+          if (failure != null) {
+            AnalysisClientResult.Failed(requireNotNull(FAILURES[failure]) { "Unknown failure: $failure" })
+          } else {
+            AnalysisClientResult.Read(requireNotNull(FIXTURES[fixture]) { "Unknown fixture: $fixture" })
+          }
+        )
+      }
+      result.exceptionOrNull()?.let { Log.e(TAG, "Failed to install fake analysis $name", it) }
       if (result.isSuccess) {
-        Log.i(TAG, "Installed fake analysis $fixture")
+        Log.i(TAG, "Installed fake analysis $name")
         startActivity(
           Intent(this@FakeAnalysisActivity, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -50,13 +64,13 @@ class FakeAnalysisActivity : ComponentActivity() {
     }
   }
 
-  private suspend fun install(cards: List<ReadCard>) {
+  private suspend fun install(analysisResult: AnalysisClientResult) {
     val container = appContainer
     val settings = container.byoSettingsRepository
     if (!settings.summary.value.isComplete) {
       settings.save(baseUrl = "https://api.example.invalid/v1", model = "fake-model", apiKey = "sk-fake")
     }
-    container.analysisClientOverride = AnalysisClientProvider { AnalysisClient { AnalysisClientResult.Read(cards) } }
+    container.analysisClientOverride = AnalysisClientProvider { AnalysisClient { analysisResult } }
   }
 
   private companion object {
@@ -78,6 +92,13 @@ class FakeAnalysisActivity : ComponentActivity() {
         "same-fn" to listOf(card("山田 太郎", "株式会社サンプル商事"), card("山田 太郎", "架空大学")),
         "no-card" to emptyList(),
         "alternate-script" to listOf(card("検証 花子", "株式会社見本システムズ", fnAlt = "Hanako Kensho")),
+      )
+
+    val FAILURES =
+      mapOf(
+        "usage-limit" to AnalysisFailure.UsageLimitReached,
+        "plan-unavailable" to AnalysisFailure.PlanUnavailable,
+        "reauthentication" to AnalysisFailure.ReauthenticationRequired,
       )
   }
 }

@@ -211,6 +211,20 @@ class SiwcSession(
       }
     }
 
+  /**
+   * 接続先が [rejectedAccessToken] を拒否した（401 / 403）。保存済みのトークンを捨て、再サインインを求める状態にする。
+   *
+   * 拒否されたトークンが既に別の値に置き換わっていれば（その間にサインインし直した場合など）何もしない。
+   */
+  suspend fun rejectAccessToken(rejectedAccessToken: String) {
+    withContext(ioDispatcher) {
+      mutex.withLock {
+        val stored = store.read() ?: return@withLock
+        if (stored.tokens?.accessToken == rejectedAccessToken) requireReauth(stored)
+      }
+    }
+  }
+
   /** 保存したトークンと発行済みの client_id を消す。 */
   suspend fun signOut() {
     withContext(ioDispatcher) {

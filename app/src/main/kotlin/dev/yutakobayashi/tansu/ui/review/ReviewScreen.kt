@@ -25,6 +25,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -215,8 +216,14 @@ private fun BeforeAnalysis(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
       ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          val guidance = failure.guidance()
           Text(stringResource(R.string.review_failed_title), style = MaterialTheme.typography.titleMedium)
-          Text(stringResource(failure.message()), style = MaterialTheme.typography.bodyMedium)
+          Text(stringResource(guidance.message), style = MaterialTheme.typography.bodyMedium)
+          if (guidance.opensSettings) {
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.testTag(ReviewTestTags.FAILURE_OPEN_SETTINGS)) {
+              Text(stringResource(R.string.settings_required_action))
+            }
+          }
         }
       }
     } else {
@@ -231,20 +238,6 @@ private fun BeforeAnalysis(
     }
   }
 }
-
-private fun Failure.message(): Int =
-  when (this) {
-    is Failure.Analysis ->
-      when (reason) {
-        AnalysisFailure.Authentication -> R.string.review_failed_authentication
-        AnalysisFailure.Network -> R.string.review_failed_network
-        AnalysisFailure.RateLimited -> R.string.review_failed_rate_limited
-        AnalysisFailure.InvalidResponse -> R.string.review_failed_invalid_response
-        AnalysisFailure.UnreadableImage -> R.string.review_failed_unreadable_image
-      }
-    Failure.NotConfigured -> R.string.review_failed_not_configured
-    Failure.Unknown -> R.string.review_failed_unknown
-  }
 
 /** 該当なし（AC18）。失敗とは色も文言も分け、名刺が得られなかった理由を示す。 */
 @Composable
@@ -460,6 +453,7 @@ object ReviewTestTags {
   const val ANALYZE_BUTTON = "review_analyze_button"
   const val ANALYZING = "review_analyzing"
   const val FAILURE = "review_failure"
+  const val FAILURE_OPEN_SETTINGS = "review_failure_open_settings"
   const val NO_CARDS_FOUND = "review_no_cards_found"
   const val PAGER = "review_pager"
   const val PAGE_INDICATOR = "review_page_indicator"
@@ -520,6 +514,23 @@ private fun ReviewScreenNotAnalyzedPreview() {
       title = "card-a.jpg",
       state = ReviewUiState.NotAnalyzed(),
       isSettingsComplete = false,
+      onBack = {},
+      onOpenSettings = {},
+      onAnalyze = {},
+      onSelect = { _, _ -> },
+      onSave = {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ReviewScreenUsageLimitPreview() {
+  TansuTheme {
+    ReviewScreen(
+      title = "card-a.jpg",
+      state = ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.UsageLimitReached)),
+      isSettingsComplete = true,
       onBack = {},
       onOpenSettings = {},
       onAnalyze = {},

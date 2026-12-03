@@ -141,6 +141,14 @@ Maestro flows:
    android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/alternate-name.yaml
    ```
 
+   The failure guidance flow (AC25) uses the same setup. The debug link makes
+   analysis fail as usage limit, plan unavailable, and re-sign-in required,
+   and checks that each failure shows its guidance and an 「設定を開く」 button:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
+   ```
+
    The import flow (AC14, AC19) runs the whole path in one flow: API key
    settings, folder selection, analysis, save, and vCard sharing. It uses the
    same setup, analyzes `card-c.jpg`, and saves three screenshots to the

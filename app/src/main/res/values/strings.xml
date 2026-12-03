@@ -12,6 +12,9 @@
     <string name="review_failed_authentication">認証に失敗しました。設定の API キーを確認してから、もう一度解析してください。</string>
     <string name="review_failed_network">接続先から応答がありませんでした。ネットワークを確認してから、もう一度解析してください。</string>
     <string name="review_failed_rate_limited">利用上限に達しました。時間をおいてから、もう一度解析してください。</string>
+    <string name="review_failed_usage_limit">ChatGPT のプランの利用上限に達しました。時間をおくと、また解析できます。すぐに解析する場合は、設定で API キーによる接続に切り替えてください。</string>
+    <string name="review_failed_plan_unavailable">サインインした ChatGPT アカウントのプランでは、解析を利用できません。プランの契約を確認するか、設定で API キーによる接続に切り替えてください。</string>
+    <string name="review_failed_reauthentication">ChatGPT のサインインが無効になりました。設定でもう一度サインインしてから、解析してください。</string>
     <string name="review_failed_invalid_response">接続先の応答を読み取れませんでした。モデル名を確認してから、もう一度解析してください。</string>
     <string name="review_failed_unreadable_image">画像として読み取れなかったため、送信しませんでした。</string>
     <string name="review_failed_not_configured">接続先の設定を読み出せませんでした。設定を保存し直してから、もう一度解析してください。</string>

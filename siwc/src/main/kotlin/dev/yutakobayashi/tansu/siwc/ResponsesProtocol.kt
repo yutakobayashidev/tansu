@@ -88,12 +88,12 @@ internal object ResponsesProtocol {
   /**
    * SIWC 固有のエラーコードを共通の分類に写す（ADR 0007）。
    *
-   * 利用上限は [AnalysisFailure.RateLimited]、プラン未有効は [AnalysisFailure.Authentication] に含める。
+   * 利用上限は [AnalysisFailure.UsageLimitReached]、プラン未有効は [AnalysisFailure.PlanUnavailable] にする。
    */
   private fun failureFor(code: String): AnalysisFailure? =
     when (code) {
-      "subscription_sharing_usage_limit_exceeded" -> AnalysisFailure.RateLimited
-      "subscription_sharing_usage_unavailable" -> AnalysisFailure.Authentication
+      "subscription_sharing_usage_limit_exceeded" -> AnalysisFailure.UsageLimitReached
+      "subscription_sharing_usage_unavailable" -> AnalysisFailure.PlanUnavailable
       else -> null
     }
 

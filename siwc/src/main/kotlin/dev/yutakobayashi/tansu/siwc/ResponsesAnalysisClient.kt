@@ -45,8 +45,9 @@ class ResponsesAnalysisClient(
     val failure =
       ResponsesProtocol.errorCodeFailure(body.string())
         ?: when (response.code) {
+          // アクセストークンが失効した（401）か、付与スコープが足りない（403）。どちらも再サインインで直る。
           401,
-          403 -> AnalysisFailure.Authentication
+          403 -> AnalysisFailure.ReauthenticationRequired
           429 -> AnalysisFailure.RateLimited
           else -> AnalysisFailure.InvalidResponse
         }

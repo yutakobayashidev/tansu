@@ -189,6 +189,36 @@ class ReviewScreenTest {
     assertEquals(1, analyzeClicks)
   }
 
+  @Test
+  fun siwcFailuresShowGuidanceAndOpenSettings() {
+    // AC25。利用上限・プラン未有効・再サインインは、案内と設定を開くボタンを出す。
+    val cases =
+      listOf(
+        AnalysisFailure.UsageLimitReached to R.string.review_failed_usage_limit,
+        AnalysisFailure.PlanUnavailable to R.string.review_failed_plan_unavailable,
+        AnalysisFailure.ReauthenticationRequired to R.string.review_failed_reauthentication,
+      )
+    show(ReviewUiState.NotAnalyzed())
+    for ((failure, message) in cases) {
+      state = ReviewUiState.NotAnalyzed(Failure.Analysis(failure))
+      val before = settingsOpened
+
+      composeTestRule.onNodeWithText(string(message)).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_SETTINGS).performClick()
+      assertEquals(before + 1, settingsOpened)
+    }
+    // 自動では再試行しない。
+    assertEquals(0, analyzeClicks)
+  }
+
+  @Test
+  fun failuresFixedOutsideSettingsDoNotShowSettingsButton() {
+    show(ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.RateLimited)))
+
+    composeTestRule.onNodeWithText(string(R.string.review_failed_rate_limited)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_SETTINGS).assertDoesNotExist()
+  }
+
   private companion object {
     val HASH = ContentHash("a".repeat(64))
   }
