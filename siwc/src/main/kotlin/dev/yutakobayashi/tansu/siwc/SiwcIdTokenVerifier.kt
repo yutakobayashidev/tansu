@@ -238,6 +238,10 @@ class SiwcIdTokenVerifier(
           else -> emptyList()
         }
       if (clientId !in audience) return rejected(IdTokenRejection.AudienceMismatch)
+      // OIDC Core 3.1.3.7 と公式の C#・Ruby の検証例に合わせる: `aud` が複数か `azp` があれば、`azp` は発行済みの client_id。
+      if ((audience.size > 1 || claims.containsKey("azp")) && claims.string("azp") != clientId) {
+        return rejected(IdTokenRejection.AudienceMismatch)
+      }
       val nowSeconds = Math.floorDiv(nowMillis, 1000L)
       val expiresAt = claims.number("exp") ?: return rejected(IdTokenRejection.Expired)
       if (nowSeconds >= expiresAt + CLOCK_SKEW_SECONDS) return rejected(IdTokenRejection.Expired)

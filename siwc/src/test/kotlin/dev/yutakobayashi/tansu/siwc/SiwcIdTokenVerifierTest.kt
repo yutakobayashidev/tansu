@@ -65,8 +65,22 @@ class SiwcIdTokenVerifierTest {
   }
 
   @Test
-  fun `aud が配列でも client_id を含めば通す`() {
-    assertTrue(verify(valid(mapOf("aud" to listOf("other", CLIENT_ID)))) is IdTokenVerification.Verified)
+  fun `aud が要素 1 つの配列なら azp なしで通す`() {
+    assertTrue(verify(valid(mapOf("aud" to listOf(CLIENT_ID)))) is IdTokenVerification.Verified)
+  }
+
+  @Test
+  fun `aud が複数なら azp が client_id のときだけ通す`() {
+    val audiences = listOf("other", CLIENT_ID)
+    assertTrue(verify(valid(mapOf("aud" to audiences, "azp" to CLIENT_ID))) is IdTokenVerification.Verified)
+    assertRejected(IdTokenRejection.AudienceMismatch, verify(valid(mapOf("aud" to audiences))))
+    assertRejected(IdTokenRejection.AudienceMismatch, verify(valid(mapOf("aud" to audiences, "azp" to "other"))))
+  }
+
+  @Test
+  fun `azp があれば client_id と一致しなければ拒否する`() {
+    assertTrue(verify(valid(mapOf("azp" to CLIENT_ID))) is IdTokenVerification.Verified)
+    assertRejected(IdTokenRejection.AudienceMismatch, verify(valid(mapOf("azp" to "oaiapp_other"))))
   }
 
   @Test
