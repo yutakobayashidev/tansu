@@ -103,7 +103,9 @@ private fun SiwcSettings(onUseApiKey: () -> Unit, modifier: Modifier = Modifier)
       modelPreference = siwc.modelPreference,
       accessToken = { session.accessToken() },
       listModels = siwc.modelsClient::listModels,
-      signOut = session::signOut,
+      isSigningOut = siwc.launcher.isSigningOut,
+      lastSignOutResult = siwc.launcher.lastSignOutResult,
+      signOut = siwc.launcher::signOut,
       planWelcome = siwc.planWelcome,
     )
   }
@@ -157,9 +159,22 @@ internal fun SiwcSettingsContent(
       modifier = Modifier.testTag(SiwcSettingsTestTags.STATUS),
     )
     if (uiState.authState == SiwcAuthState.PlanUsageDisabled) {
-      PlanUsageDisabledChoice(onAllowAgain = onSignIn, onUseApiKey = onUseApiKey, onSignOut = onSignOut)
+      PlanUsageDisabledChoice(
+        isSigningOut = uiState.isSigningOut,
+        onAllowAgain = onSignIn,
+        onUseApiKey = onUseApiKey,
+        onSignOut = onSignOut,
+      )
     } else {
       SignInRow(uiState, onSignIn, onSignOut)
+    }
+    if (uiState.isRevocationUnconfirmed && uiState.authState == SiwcAuthState.SignedOut) {
+      Text(
+        text = stringResource(R.string.siwc_sign_out_revocation_unconfirmed),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED),
+      )
     }
     uiState.signInError?.let { error ->
       if (!uiState.isSignedIn) {
@@ -301,11 +316,15 @@ private fun SignInRow(uiState: SiwcSettingsUiState, onSignIn: () -> Unit, onSign
     }
     // 再サインインを待つ間も、保存済みのアカウントを消して別のアカウントに切り替えられるようにする。
     if (uiState.isSignedIn || uiState.authState == SiwcAuthState.ReauthRequired) {
-      OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
-        Text(stringResource(R.string.siwc_sign_out))
+      OutlinedButton(
+        onClick = onSignOut,
+        enabled = !uiState.isSigningOut,
+        modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT),
+      ) {
+        Text(stringResource(if (uiState.isSigningOut) R.string.siwc_signing_out else R.string.siwc_sign_out))
       }
     }
-    if (uiState.authState == SiwcAuthState.SigningIn) {
+    if (uiState.authState == SiwcAuthState.SigningIn || uiState.isSigningOut) {
       CircularProgressIndicator(modifier = Modifier.size(24.dp))
     }
   }
@@ -317,7 +336,12 @@ private fun SignInRow(uiState: SiwcSettingsUiState, onSignIn: () -> Unit, onSign
  * もう一度許可するときも、名刺画像の送り先と利用枠の説明（同意画面）を出してから始める。
  */
 @Composable
-private fun PlanUsageDisabledChoice(onAllowAgain: () -> Unit, onUseApiKey: () -> Unit, onSignOut: () -> Unit) {
+private fun PlanUsageDisabledChoice(
+  isSigningOut: Boolean,
+  onAllowAgain: () -> Unit,
+  onUseApiKey: () -> Unit,
+  onSignOut: () -> Unit,
+) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
       stringResource(R.string.siwc_plan_usage_disabled_body),
@@ -332,8 +356,12 @@ private fun PlanUsageDisabledChoice(onAllowAgain: () -> Unit, onUseApiKey: () ->
         Text(stringResource(R.string.siwc_allow_again))
       }
     }
-    TextButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
-      Text(stringResource(R.string.siwc_sign_out))
+    TextButton(
+      onClick = onSignOut,
+      enabled = !isSigningOut,
+      modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT),
+    ) {
+      Text(stringResource(if (isSigningOut) R.string.siwc_signing_out else R.string.siwc_sign_out))
     }
   }
 }
@@ -350,6 +378,7 @@ private fun signInErrorMessage(error: SiwcSignInError): String =
       SiwcSignInError.StateMismatch,
       SiwcSignInError.MissingCode,
       SiwcSignInError.MissingClientId,
+      SiwcSignInError.ClientIdMismatch,
       SiwcSignInError.InvalidGrant,
       is SiwcSignInError.TokenRejected,
       is SiwcSignInError.InvalidIdToken,
@@ -362,6 +391,7 @@ object SiwcSettingsTestTags {
   const val SIGN_IN = "siwc_sign_in"
   const val SIGN_OUT = "siwc_sign_out"
   const val SIGN_IN_ERROR = "siwc_sign_in_error"
+  const val REVOCATION_UNCONFIRMED = "siwc_revocation_unconfirmed"
   const val MODEL = "siwc_model"
   const val CONSENT = "siwc_consent"
   const val CONSENT_ACCEPT = "siwc_consent_accept"
@@ -408,6 +438,40 @@ private fun SiwcSettingsSignedInPreview() {
         model = Siwc.DEFAULT_MODEL,
         models = SiwcModelsState.Loaded(listOf(Siwc.DEFAULT_MODEL, "example-vision-model")),
       ),
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SiwcSettingsSigningOutPreview() {
+  TansuTheme {
+    SiwcSettingsContent(
+      SiwcSettingsUiState(authState = SiwcAuthState.SignedIn, model = Siwc.DEFAULT_MODEL, isSigningOut = true),
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SiwcSettingsRevocationUnconfirmedPreview() {
+  TansuTheme {
+    SiwcSettingsContent(
+      SiwcSettingsUiState(model = Siwc.DEFAULT_MODEL, isRevocationUnconfirmed = true),
       {},
       {},
       {},

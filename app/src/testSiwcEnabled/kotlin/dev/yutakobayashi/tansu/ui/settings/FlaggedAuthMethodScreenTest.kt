@@ -4,38 +4,40 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
-import dev.yutakobayashi.tansu.siwc.AccessTokenResult
-import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
-import dev.yutakobayashi.tansu.siwc.SiwcModelStore
-import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
-import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
-import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcomeStore
-import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
-import dev.yutakobayashi.tansu.ui.review.Failure
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.yutakobayashi.tansu.R
+import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.auth.AuthMethodSelection
 import dev.yutakobayashi.tansu.data.auth.AuthMethodSelectionStore
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.auth.SiwcDependencies
 import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
+import dev.yutakobayashi.tansu.siwc.AccessTokenResult
 import dev.yutakobayashi.tansu.siwc.Siwc
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
+import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
+import dev.yutakobayashi.tansu.siwc.SiwcModelStore
+import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcomeStore
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
+import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
 import dev.yutakobayashi.tansu.ui.home.HomeTestTags
+import dev.yutakobayashi.tansu.ui.review.Failure
 import dev.yutakobayashi.tansu.ui.review.ReviewScreen
 import dev.yutakobayashi.tansu.ui.review.ReviewTestTags
 import dev.yutakobayashi.tansu.ui.review.ReviewUiState
@@ -221,7 +223,7 @@ class FlaggedAuthMethodScreenTest {
 
   @Test
   fun siwcSettings_showAccountMismatchGuidanceWhenReauthenticating() {
-    // 再サインインで別のアカウントが選ばれたら、サインアウトしてからやり直すよう案内する。
+    // 再サインインで別のアカウントが選ばれたら、前回と同じアカウントを選ぶよう案内する。
     composeTestRule.setContent {
       TansuTheme {
         SiwcSettingsContent(
@@ -285,6 +287,8 @@ class FlaggedAuthMethodScreenTest {
         modelPreference = SiwcModelPreference(InMemoryModelStore()),
         accessToken = { AccessTokenResult.SignedOut },
         listModels = { SiwcModelsResult.NetworkError },
+        isSigningOut = MutableStateFlow(false),
+        lastSignOutResult = MutableStateFlow(null),
         signOut = {},
         planWelcome = SiwcPlanWelcome(welcomeStore),
       )
@@ -414,5 +418,38 @@ class FlaggedAuthMethodScreenTest {
     primary.performClick()
     assertEquals(listOf("https://chatgpt.com/settings/usage"), openedUris)
     assertEquals(0, settingsOpened)
+  }
+
+  @Test
+  fun siwcSettings_showRevocationUnconfirmedAfterSignOut() {
+    // ChatGPT 側の解除を確かめられなかったら、ChatGPT の設定から切断できると案内する。
+    var uiState by mutableStateOf(SiwcSettingsUiState(authState = SiwcAuthState.SignedIn, isSigningOut = true))
+    composeTestRule.setContent {
+      TansuTheme {
+        SiwcSettingsContent(
+          uiState = uiState,
+          onSignIn = {},
+          onAcceptConsent = {},
+          onDismissConsent = {},
+          onSignOut = {},
+          onSelectModel = {},
+          onReloadModels = {},
+          onUseApiKey = {},
+        )
+      }
+    }
+
+    // revoke の再試行中は、もう一度押せない。
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_OUT).assertIsNotEnabled()
+    composeTestRule.onNodeWithText(string(R.string.siwc_signing_out)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED).assertDoesNotExist()
+
+    uiState = SiwcSettingsUiState(authState = SiwcAuthState.SignedOut, isRevocationUnconfirmed = true)
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_sign_out_revocation_unconfirmed)).assertIsDisplayed()
+
+    // revoke できたら何も出さない。
+    uiState = SiwcSettingsUiState(authState = SiwcAuthState.SignedOut)
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.REVOCATION_UNCONFIRMED).assertDoesNotExist()
   }
 }

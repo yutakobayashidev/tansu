@@ -9,6 +9,7 @@ import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
 import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcomeStore
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
+import dev.yutakobayashi.tansu.siwc.SiwcSignOutResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,8 @@ import org.junit.Test
 class SiwcSettingsViewModelTest {
   private val authState = MutableStateFlow<SiwcAuthState>(SiwcAuthState.SignedOut)
   private val lastResult = MutableStateFlow<SiwcSignInResult?>(null)
+  private val isSigningOut = MutableStateFlow(false)
+  private val lastSignOutResult = MutableStateFlow<SiwcSignOutResult?>(null)
   private val modelStore =
     object : SiwcModelStore {
       var stored: String? = null
@@ -75,6 +78,8 @@ class SiwcSettingsViewModelTest {
         listCalls += 1
         modelsResult
       },
+      isSigningOut = isSigningOut,
+      lastSignOutResult = lastSignOutResult,
       signOut = { signOutCalls += 1 },
       planWelcome = SiwcPlanWelcome(welcomeStore),
     )
@@ -188,5 +193,23 @@ class SiwcSettingsViewModelTest {
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
 
     assertFalse(viewModel.uiState.value.isPlanWelcomeVisible)
+  }
+
+  @Test
+  fun `サインアウト中の状態と、ChatGPT 側の解除を確かめられなかったことを出す`() = runTest {
+    val viewModel = viewModel()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+
+    isSigningOut.value = true
+    assertTrue(viewModel.uiState.value.isSigningOut)
+    assertFalse(viewModel.uiState.value.isRevocationUnconfirmed)
+
+    isSigningOut.value = false
+    lastSignOutResult.value = SiwcSignOutResult.RevocationUnconfirmed
+    assertFalse(viewModel.uiState.value.isSigningOut)
+    assertTrue(viewModel.uiState.value.isRevocationUnconfirmed)
+
+    lastSignOutResult.value = SiwcSignOutResult.SignedOut
+    assertFalse(viewModel.uiState.value.isRevocationUnconfirmed)
   }
 }

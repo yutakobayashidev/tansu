@@ -16,6 +16,8 @@
     <!-- 公式の UI/UX ガイドラインが示すボタンの文言。英語のまま出す。 -->
     <string name="siwc_sign_in" translatable="false">Continue with ChatGPT</string>
     <string name="siwc_sign_out">サインアウト</string>
+    <string name="siwc_signing_out">サインアウトしています…</string>
+    <string name="siwc_sign_out_revocation_unconfirmed">端末のトークンは消しましたが、ChatGPT 側の接続の解除を確認できませんでした。ChatGPT の設定から切断できます</string>
 
     <string name="siwc_usage_description">ChatGPT のプランの使用量は、ChatGPT の設定で確認・管理できます。</string>
     <string name="siwc_using_plan">ChatGPT のプランを使用中</string>
@@ -33,7 +35,7 @@
     <string name="siwc_model_reload">一覧を再取得</string>
 
     <string name="siwc_consent_title">ChatGPT でサインインする前に</string>
-    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは tansu に渡りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用上限に達すると、上限が戻るまで解析できません。\n\nサインアウトすると、端末に保存したトークンを消します。</string>
+    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは tansu に渡りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用上限に達すると、上限が戻るまで解析できません。\n\nサインアウトすると、ChatGPT 側の接続を解除し、端末に保存したトークンを消します。</string>
     <string name="siwc_consent_accept">同意してサインイン</string>
     <string name="siwc_consent_cancel">キャンセル</string>
 
@@ -41,6 +43,6 @@
     <string name="siwc_error_timed_out">サインインが時間内に完了しませんでした。もう一度お試しください</string>
     <string name="siwc_error_network">接続できませんでした。ネットワークを確認してください</string>
     <string name="siwc_error_denied">認可サーバーがエラーを返したため、サインインできませんでした。もう一度お試しください</string>
-    <string name="siwc_error_account_mismatch">サインイン済みのアカウントと別のアカウントが選ばれました。別のアカウントを使う場合は、サインアウトしてからサインインしてください</string>
+    <string name="siwc_error_account_mismatch">前回サインインしたアカウントと別のアカウントが選ばれました。前回と同じアカウントでサインインしてください</string>
     <string name="siwc_error_generic">サインインできませんでした。もう一度お試しください</string>
 </resources>
