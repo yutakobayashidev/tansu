@@ -33,5 +33,6 @@
     <string name="siwc_error_timed_out">サインインが時間内に完了しませんでした。もう一度お試しください</string>
     <string name="siwc_error_network">接続できませんでした。ネットワークを確認してください</string>
     <string name="siwc_error_denied">認可サーバーがエラーを返したため、サインインできませんでした。もう一度お試しください</string>
+    <string name="siwc_error_account_mismatch">サインイン済みのアカウントと別のアカウントが選ばれました。別のアカウントを使う場合は、サインアウトしてからサインインしてください</string>
     <string name="siwc_error_generic">サインインできませんでした。もう一度お試しください</string>
 </resources>

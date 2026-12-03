@@ -20,6 +20,7 @@ import dev.yutakobayashi.tansu.data.auth.SiwcDependencies
 import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
 import dev.yutakobayashi.tansu.siwc.Siwc
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
+import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.ui.home.HomeTestTags
 import dev.yutakobayashi.tansu.ui.review.ReviewScreen
 import dev.yutakobayashi.tansu.ui.review.ReviewTestTags
@@ -201,5 +202,34 @@ class FlaggedAuthMethodScreenTest {
     composeTestRule.onNodeWithTag(SiwcSettingsTestTags.USE_API_KEY).performClick()
     composeTestRule.onNodeWithTag(SettingsTestTags.authMethodOption(ByoAuthMethod.ID)).assertIsSelected()
     composeTestRule.onNodeWithTag(SettingsTestTags.BASE_URL).assertIsDisplayed()
+  }
+
+  @Test
+  fun siwcSettings_showAccountMismatchGuidanceWhenReauthenticating() {
+    // 再サインインで別のアカウントが選ばれたら、サインアウトしてからやり直すよう案内する。
+    composeTestRule.setContent {
+      TansuTheme {
+        SiwcSettingsContent(
+          uiState =
+            SiwcSettingsUiState(
+              authState = SiwcAuthState.ReauthRequired,
+              signInError = SiwcSignInError.AccountMismatch,
+            ),
+          onSignIn = {},
+          onAcceptConsent = {},
+          onDismissConsent = {},
+          onSignOut = {},
+          onSelectModel = {},
+          onReloadModels = {},
+          onUseApiKey = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_IN_ERROR).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_error_account_mismatch)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_IN).assertIsEnabled()
+    // 案内どおりにサインアウトできる。
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_OUT).assertIsDisplayed()
   }
 }

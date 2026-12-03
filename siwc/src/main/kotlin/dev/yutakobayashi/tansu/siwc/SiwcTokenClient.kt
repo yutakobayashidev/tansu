@@ -18,6 +18,8 @@ class TokenResponse(
   val expiresInSeconds: Long?,
   /** 空白区切りの付与スコープ。省略されたら `null`。 */
   val scope: String?,
+  /** OpenID Connect の ID トークン。検証するまで中身を信用しない。省略されたら `null`。 */
+  val idToken: String? = null,
 ) {
   override fun toString(): String = "TokenResponse(expiresInSeconds=$expiresInSeconds, scope=$scope)"
 }
@@ -118,6 +120,7 @@ class SiwcTokenClient(
         refreshToken = obj.string("refresh_token")?.takeIf { it.isNotEmpty() },
         expiresInSeconds = (obj["expires_in"] as? JsonPrimitive)?.longOrNull,
         scope = obj.string("scope"),
+        idToken = obj.string("id_token")?.takeIf { it.isNotEmpty() },
       )
     }
 

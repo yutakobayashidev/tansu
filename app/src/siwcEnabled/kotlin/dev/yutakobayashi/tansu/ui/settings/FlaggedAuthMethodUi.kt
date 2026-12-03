@@ -205,17 +205,19 @@ internal fun SiwcSettingsContent(
 @Composable
 private fun SignInRow(uiState: SiwcSettingsUiState, onSignIn: () -> Unit, onSignOut: () -> Unit) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    if (uiState.isSignedIn) {
-      OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
-        Text(stringResource(R.string.siwc_sign_out))
-      }
-    } else {
+    if (!uiState.isSignedIn) {
       Button(
         onClick = onSignIn,
         enabled = uiState.authState != SiwcAuthState.SigningIn,
         modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_IN),
       ) {
         Text(stringResource(R.string.siwc_sign_in))
+      }
+    }
+    // 再サインインを待つ間も、保存済みのアカウントを消して別のアカウントに切り替えられるようにする。
+    if (uiState.isSignedIn || uiState.authState == SiwcAuthState.ReauthRequired) {
+      OutlinedButton(onClick = onSignOut, modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_OUT)) {
+        Text(stringResource(R.string.siwc_sign_out))
       }
     }
     if (uiState.authState == SiwcAuthState.SigningIn) {
@@ -259,11 +261,13 @@ private fun signInErrorMessage(error: SiwcSignInError): String =
       SiwcSignInError.TimedOut -> R.string.siwc_error_timed_out
       SiwcSignInError.NetworkError -> R.string.siwc_error_network
       is SiwcSignInError.AuthorizationFailed -> R.string.siwc_error_denied
+      SiwcSignInError.AccountMismatch -> R.string.siwc_error_account_mismatch
       SiwcSignInError.StateMismatch,
       SiwcSignInError.MissingCode,
       SiwcSignInError.MissingClientId,
       SiwcSignInError.InvalidGrant,
       is SiwcSignInError.TokenRejected,
+      is SiwcSignInError.InvalidIdToken,
       is SiwcSignInError.ServerError -> R.string.siwc_error_generic
     }
   )
@@ -313,6 +317,27 @@ private fun SiwcSettingsSignedInPreview() {
         authState = SiwcAuthState.SignedIn,
         model = Siwc.DEFAULT_MODEL,
         models = SiwcModelsState.Loaded(listOf(Siwc.DEFAULT_MODEL, "example-vision-model")),
+      ),
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SiwcSettingsAccountMismatchPreview() {
+  TansuTheme {
+    SiwcSettingsContent(
+      SiwcSettingsUiState(
+        authState = SiwcAuthState.ReauthRequired,
+        model = Siwc.DEFAULT_MODEL,
+        signInError = SiwcSignInError.AccountMismatch,
       ),
       {},
       {},
