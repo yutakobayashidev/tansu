@@ -16,6 +16,8 @@ class SiwcSessionTest {
   private val oidcServer = MockWebServer()
   private val idTokens = TestIdTokens()
   private val store = InMemorySiwcCredentialStore()
+  /** 開いた認可 URL のクエリ。サインインのたびに追加する。 */
+  private val authorizeQueries = mutableListOf<Map<String, String>>()
   private var now = 1_800_000_000_000L
 
   @Before
@@ -63,6 +65,7 @@ class SiwcSessionTest {
     tokenBody: ((nonce: String) -> String)? = { nonce -> tokenJson(idToken = idToken(nonce)) },
   ) =
     browserRedirectingWith { query ->
+      authorizeQueries += query
       tokenBody?.let { tokenServer.enqueue(MockResponse().setBody(it(query.getValue("nonce")))) }
       buildMap {
         put("code", "auth-code")
@@ -104,13 +107,69 @@ class SiwcSessionTest {
     assertTrue(form.getValue("code_verifier").length >= 43)
     assertTrue(form.getValue("redirect_uri").matches(Regex("""http://127\.0\.0\.1:\d+/auth/callback""")))
     assertEquals("https://api.openai.com/v1", form["resource"])
-    val stored = store.stored!!
+    val authorize = authorizeQueries.single()
+    assertEquals(Siwc.DYNAMIC_CLIENT_ID, authorize["client_id"])
+    assertEquals(Siwc.AGENT_NAME, authorize["agent_name_hint"])
+    assertEquals(store.stored!!.hostId, authorize["ext_agent_host_id"])
+    val stored = selected()
     assertEquals(ISSUED_CLIENT_ID, stored.clientId)
     assertEquals(SiwcTokens("access-1", "refresh-1", now + 3_600_000, GRANTED_SCOPE), stored.tokens)
-    assertEquals(
-      SiwcAccount(TestIdTokens.ISSUER, TestIdTokens.SUBJECT, TestIdTokens.EMAIL, issuedIdToken!!),
-      stored.account,
-    )
+    assertEquals(SiwcAccount(TestIdTokens.ISSUER, TestIdTokens.SUBJECT, TestIdTokens.EMAIL), stored.account)
+    assertEquals(issuedIdToken, stored.idToken)
+  }
+
+  @Test
+  fun `2 回目のサインインは発行済みの client_id と同じ端末の識別子で再認可し、agent_name_hint を送らない`() =
+    runBlocking {
+      var issuedIdToken: String? = null
+      val session = session()
+      session.signIn(approved(tokenBody = { nonce -> tokenJson(idToken = idToken(nonce).also { issuedIdToken = it }) }))
+      session.rejectAccessToken("access-1")
+
+      val result = session.signIn(approved(clientId = null))
+
+      assertEquals(SiwcSignInResult.Success, result)
+      val (first, second) = authorizeQueries
+      assertEquals(ISSUED_CLIENT_ID, second["client_id"])
+      assertEquals(first["ext_agent_host_id"], second["ext_agent_host_id"])
+      assertFalse(second.containsKey("agent_name_hint"))
+      assertEquals(issuedIdToken, second["id_token_hint"])
+      assertEquals(TestIdTokens.EMAIL, second["login_hint"])
+      assertEquals(listOf(ISSUED_CLIENT_ID), store.stored!!.registrations.map { it.clientId })
+    }
+
+  @Test
+  fun `サインアウトしてから再サインインしても同じ client_id と端末の識別子を使う`() = runBlocking {
+    val session = session()
+    session.signIn(approved())
+    session.signOut()
+
+    val result = session.signIn(approved(clientId = ISSUED_CLIENT_ID))
+
+    assertEquals(SiwcSignInResult.Success, result)
+    val (first, second) = authorizeQueries
+    assertEquals(ISSUED_CLIENT_ID, second["client_id"])
+    assertEquals(first["ext_agent_host_id"], second["ext_agent_host_id"])
+    assertFalse(second.containsKey("agent_name_hint"))
+    // サインアウトで ID トークンを消したので id_token_hint は送らず、メールアドレスだけをヒントにする。
+    assertFalse(second.containsKey("id_token_hint"))
+    assertEquals(TestIdTokens.EMAIL, second["login_hint"])
+    assertEquals(ISSUED_CLIENT_ID, formOf(tokenServer.takeRequest().body.readUtf8())["client_id"])
+    assertEquals(ISSUED_CLIENT_ID, formOf(tokenServer.takeRequest().body.readUtf8())["client_id"])
+    assertEquals(SiwcAuthState.SignedIn, session.state.value)
+  }
+
+  @Test
+  fun `端末の識別子を保存する前の資格情報なら、作って保存し以後も使う`() = runBlocking {
+    store.stored = signedIn(expiresAt = 0).copy(hostId = null)
+    val session = session()
+
+    session.signIn(approved())
+    session.signIn(approved())
+
+    val hostId = store.stored!!.hostId!!
+    assertTrue(hostId.startsWith("urn:uuid:"))
+    assertEquals(listOf(hostId, hostId), authorizeQueries.map { it["ext_agent_host_id"] })
   }
 
   @Test
@@ -124,7 +183,7 @@ class SiwcSessionTest {
 
     assertEquals(SiwcSignInResult.Failure(SiwcSignInError.StateMismatch), result)
     assertEquals(0, tokenServer.requestCount)
-    assertNull(store.stored)
+    assertNoRegistration()
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
   }
 
@@ -138,7 +197,7 @@ class SiwcSessionTest {
     val result = session.signIn(approved(tokenBody = null))
 
     assertEquals(SiwcSignInResult.Failure(SiwcSignInError.InvalidGrant), result)
-    assertNull(store.stored)
+    assertNoRegistration()
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
   }
 
@@ -153,7 +212,7 @@ class SiwcSessionTest {
     assertEquals(SiwcSignInResult.PlanUsageDeclined, result)
     assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
     assertFalse(session.isSignedIn.value)
-    assertEquals(SiwcTokens("access-1", "refresh-1", now + 3_600_000, partial), store.stored!!.tokens)
+    assertEquals(SiwcTokens("access-1", "refresh-1", now + 3_600_000, partial), selected().tokens)
     // 保存したトークンはプランの利用に使わない。
     assertEquals(AccessTokenResult.PlanUsageDisabled, session.accessToken())
     // プロセスを作り直しても同じ状態から始まる。
@@ -167,7 +226,7 @@ class SiwcSessionTest {
         .signIn(approved(scope = "openid profile", tokenBody = { tokenJson(scope = null, idToken = idToken(it)) }))
 
     assertEquals(SiwcSignInResult.PlanUsageDeclined, result)
-    assertEquals("openid profile", store.stored!!.tokens!!.scope)
+    assertEquals("openid profile", selected().tokens!!.scope)
   }
 
   @Test
@@ -197,7 +256,7 @@ class SiwcSessionTest {
 
   @Test
   fun `もう一度許可するときは保存済みの client_id と prompt=consent ですべてのスコープを求める`() = runBlocking {
-    store.stored = SiwcCredentials(ISSUED_CLIENT_ID, SiwcTokens("access-0", "refresh-0", now + 3_600_000, "openid"))
+    store.stored = signedIn(expiresAt = now + 3_600_000).withTokens(SiwcTokens("access-0", "refresh-0", now + 3_600_000, "openid"))
     val session = session()
     assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
     var authorizeQuery: Map<String, String> = emptyMap()
@@ -214,6 +273,8 @@ class SiwcSessionTest {
     assertEquals(SiwcSignInResult.Success, result)
     assertEquals(SiwcAuthState.SignedIn, session.state.value)
     assertEquals(ISSUED_CLIENT_ID, authorizeQuery["client_id"])
+    assertFalse("agent_name_hint" in authorizeQuery)
+    assertEquals(HOST_ID, authorizeQuery["ext_agent_host_id"])
     assertEquals("consent", authorizeQuery["prompt"])
     assertEquals(Siwc.SCOPES.joinToString(" "), authorizeQuery["scope"])
   }
@@ -237,7 +298,7 @@ class SiwcSessionTest {
   }
 
   @Test
-  fun `client_id が返らず保存も無ければ失敗し、dynamic_agent_client を使わない`() = runBlocking {
+  fun `初回の登録で client_id が返らなければ失敗し、dynamic_agent_client を使わない`() = runBlocking {
     val result = session().signIn(approved(clientId = null, tokenBody = null))
 
     assertEquals(SiwcSignInResult.Failure(SiwcSignInError.MissingClientId), result)
@@ -245,16 +306,39 @@ class SiwcSessionTest {
   }
 
   @Test
-  fun `再サインインで client_id が返らなければ保存済みの値を使う`() = runBlocking {
-    store.stored = SiwcCredentials(ISSUED_CLIENT_ID, tokens = null)
+  fun `初回の登録で dynamic_agent_client が返っても発行済みの値とみなさない`() = runBlocking {
+    val result = session().signIn(approved(clientId = Siwc.DYNAMIC_CLIENT_ID, tokenBody = null))
+
+    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.MissingClientId), result)
+    assertEquals(0, tokenServer.requestCount)
+  }
+
+  @Test
+  fun `再認可で client_id が返らなければ送った値を使う`() = runBlocking {
+    store.stored = signedIn(expiresAt = 0).withTokens(null)
     val session = session()
     assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
 
     val result = session.signIn(approved(clientId = null))
 
     assertEquals(SiwcSignInResult.Success, result)
+    assertEquals(ISSUED_CLIENT_ID, authorizeQueries.single()["client_id"])
     assertEquals(ISSUED_CLIENT_ID, formOf(tokenServer.takeRequest().body.readUtf8())["client_id"])
     assertEquals(SiwcAuthState.SignedIn, session.state.value)
+  }
+
+  @Test
+  fun `再認可で送ったものと違う client_id が返ったら交換せずに失敗する`() = runBlocking {
+    val before = signedIn(expiresAt = 0).withTokens(null)
+    store.stored = before
+    val session = session()
+
+    val result = session.signIn(approved(clientId = "oaiapp_another", tokenBody = null))
+
+    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.ClientIdMismatch), result)
+    assertEquals(0, tokenServer.requestCount)
+    assertEquals(before, store.stored)
+    assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
   }
 
   @Test
@@ -270,7 +354,7 @@ class SiwcSessionTest {
   /** ID トークンの検証で失敗し、保存済みの資格情報（[before]）を変えないことを確かめる。 */
   private fun assertRejectedWithoutSaving(
     expected: SiwcSignInError,
-    before: SiwcCredentials? = null,
+    before: SiwcStoredState? = null,
     tokenBody: (nonce: String) -> String,
   ) = runBlocking {
     store.stored = before
@@ -280,7 +364,7 @@ class SiwcSessionTest {
     val result = session.signIn(approved(tokenBody = tokenBody))
 
     assertEquals(SiwcSignInResult.Failure(expected), result)
-    assertEquals(before, store.stored)
+    if (before == null) assertNoRegistration() else assertEquals(before, store.stored)
     assertEquals(stateBefore, session.state.value)
     assertEquals(1, tokenServer.requestCount)
   }
@@ -345,7 +429,7 @@ class SiwcSessionTest {
 
   @Test
   fun `再サインインを待つ状態でも sub が違えば置き換えない`() {
-    val before = signedIn(expiresAt = 0).copy(tokens = null)
+    val before = signedIn(expiresAt = 0).withTokens(null)
     assertRejectedWithoutSaving(SiwcSignInError.AccountMismatch, before) { nonce ->
       tokenJson(idToken = idToken(nonce, mapOf("sub" to "another-user")))
     }
@@ -353,7 +437,7 @@ class SiwcSessionTest {
 
   @Test
   fun `再サインインで sub が同じなら資格情報と ID トークンを置き換える`() = runBlocking {
-    store.stored = signedIn(expiresAt = now + 3_600_000).copy(tokens = null)
+    store.stored = signedIn(expiresAt = now + 3_600_000).withTokens(null)
     var issuedIdToken: String? = null
     val session = session()
 
@@ -363,21 +447,23 @@ class SiwcSessionTest {
       )
 
     assertEquals(SiwcSignInResult.Success, result)
-    assertEquals("access-new", store.stored!!.tokens!!.accessToken)
-    assertEquals(issuedIdToken, store.stored!!.account!!.idToken)
+    assertEquals("access-new", selected().tokens!!.accessToken)
+    assertEquals(issuedIdToken, selected().idToken)
     assertEquals(SiwcAuthState.SignedIn, session.state.value)
   }
 
   @Test
-  fun `サインアウトした後は別のアカウントでサインインできる`() = runBlocking {
+  fun `サインアウトした後も sub が違えば置き換えない`() = runBlocking {
     store.stored = signedIn(expiresAt = now + 3_600_000)
     val session = session()
     session.signOut()
+    val before = store.stored
 
     val result = session.signIn(approved(tokenBody = { tokenJson(idToken = idToken(it, mapOf("sub" to "another-user"))) }))
 
-    assertEquals(SiwcSignInResult.Success, result)
-    assertEquals("another-user", store.stored!!.account!!.subject)
+    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.AccountMismatch), result)
+    assertEquals(before, store.stored)
+    assertEquals(SiwcAuthState.SignedOut, session.state.value)
   }
 
   @Test
@@ -392,7 +478,7 @@ class SiwcSessionTest {
     val result = session.signIn(approved())
 
     assertEquals(SiwcSignInResult.Failure(SiwcSignInError.ServerError(503)), result)
-    assertNull(store.stored)
+    assertNoRegistration()
   }
 
   @Test
@@ -418,9 +504,10 @@ class SiwcSessionTest {
     assertEquals(ISSUED_CLIENT_ID, form["client_id"])
     assertEquals("refresh-0", form["refresh_token"])
     // 応答に refresh_token と scope が無ければ手元の値を残す。
-    assertEquals(SiwcTokens("access-2", "refresh-0", now + 3_600_000, GRANTED_SCOPE), store.stored!!.tokens)
-    // 更新ではアカウントを変えない。
-    assertEquals(ACCOUNT, store.stored!!.account)
+    assertEquals(SiwcTokens("access-2", "refresh-0", now + 3_600_000, GRANTED_SCOPE), selected().tokens)
+    // 更新ではアカウントと ID トークンを変えない。
+    assertEquals(ACCOUNT, selected().account)
+    assertEquals(STORED_ID_TOKEN, selected().idToken)
   }
 
   @Test
@@ -434,8 +521,8 @@ class SiwcSessionTest {
     assertEquals(AccessTokenResult.ReauthRequired, result)
     assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
     assertFalse(session.isSignedIn.value)
-    assertNull(store.stored!!.tokens)
-    assertEquals(ISSUED_CLIENT_ID, store.stored!!.clientId)
+    assertNull(selected().tokens)
+    assertEquals(ISSUED_CLIENT_ID, selected().clientId)
     assertEquals(AccessTokenResult.ReauthRequired, session.accessToken())
     assertEquals(1, tokenServer.requestCount)
   }
@@ -448,8 +535,8 @@ class SiwcSessionTest {
     session.rejectAccessToken("access-0")
 
     assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
-    assertNull(store.stored!!.tokens)
-    assertEquals(ISSUED_CLIENT_ID, store.stored!!.clientId)
+    assertNull(selected().tokens)
+    assertEquals(ISSUED_CLIENT_ID, selected().clientId)
     assertEquals(0, tokenServer.requestCount)
   }
 
@@ -472,7 +559,7 @@ class SiwcSessionTest {
     val session = session()
 
     assertEquals(AccessTokenResult.PlanUsageDisabled, session.accessToken())
-    assertEquals("openid", store.stored!!.tokens!!.scope)
+    assertEquals("openid", selected().tokens!!.scope)
     assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
   }
 
@@ -496,18 +583,22 @@ class SiwcSessionTest {
     val result = session().accessToken(forceRefresh = true)
 
     assertEquals("access-2", (result as AccessTokenResult.Available).accessToken)
-    assertEquals("refresh-1", store.stored!!.tokens!!.refreshToken)
+    assertEquals("refresh-1", selected().tokens!!.refreshToken)
   }
 
   @Test
-  fun `サインアウトでトークンと client_id を消す`() = runBlocking {
+  fun `サインアウトでトークンだけを消し、client_id・アカウント・端末の識別子は残す`() = runBlocking {
     store.stored = signedIn(expiresAt = now + 3_600_000)
     val session = session()
     assertTrue(session.isSignedIn.value)
 
     session.signOut()
 
-    assertNull(store.stored)
+    assertEquals(
+      SiwcCredentials(ISSUED_CLIENT_ID, tokens = null, account = ACCOUNT, idToken = null),
+      selected(),
+    )
+    assertEquals(HOST_ID, store.stored!!.hostId)
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
     assertFalse(session.isSignedIn.value)
     assertEquals(AccessTokenResult.SignedOut, session.accessToken())
@@ -521,17 +612,41 @@ class SiwcSessionTest {
     assertFalse(text.contains(ISSUED_CLIENT_ID))
     assertFalse(text.contains(ACCOUNT.subject))
     assertFalse(text.contains(ACCOUNT.email!!))
-    assertFalse(text.contains(ACCOUNT.idToken))
+    assertFalse(text.contains(STORED_ID_TOKEN))
   }
 
   private fun signedIn(expiresAt: Long) =
-    SiwcCredentials(ISSUED_CLIENT_ID, SiwcTokens("access-0", "refresh-0", expiresAt, GRANTED_SCOPE), ACCOUNT)
+    SiwcStoredState(
+      hostId = HOST_ID,
+      registrations =
+        listOf(
+          SiwcCredentials(
+            ISSUED_CLIENT_ID,
+            SiwcTokens("access-0", "refresh-0", expiresAt, GRANTED_SCOPE),
+            ACCOUNT,
+            STORED_ID_TOKEN,
+          )
+        ),
+      selectedClientId = ISSUED_CLIENT_ID,
+    )
+
+  private fun SiwcStoredState.withTokens(tokens: SiwcTokens?) = withRegistration(selected!!.copy(tokens = tokens))
+
+  private fun selected(): SiwcCredentials = store.stored!!.selected!!
+
+  /** 登録を保存していない。端末の識別子は認可の前に保存するので、状態そのものは残ってよい。 */
+  private fun assertNoRegistration() {
+    assertTrue(store.stored?.registrations.orEmpty().isEmpty())
+    assertNull(store.stored?.selectedClientId)
+  }
 
   private fun formOf(body: String) = LoopbackCallbackServer.parseQuery(body)
 
   private companion object {
     const val ISSUED_CLIENT_ID = TestIdTokens.CLIENT_ID
-    val ACCOUNT = SiwcAccount(TestIdTokens.ISSUER, TestIdTokens.SUBJECT, TestIdTokens.EMAIL, "stored-id-token")
+    const val HOST_ID = "urn:uuid:00000000-0000-4000-8000-000000000001"
+    const val STORED_ID_TOKEN = "stored-id-token"
+    val ACCOUNT = SiwcAccount(TestIdTokens.ISSUER, TestIdTokens.SUBJECT, TestIdTokens.EMAIL)
     const val GRANTED_SCOPE = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke"
   }
 }

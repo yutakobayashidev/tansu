@@ -265,6 +265,7 @@ private fun signInErrorMessage(error: SiwcSignInError): String =
       SiwcSignInError.StateMismatch,
       SiwcSignInError.MissingCode,
       SiwcSignInError.MissingClientId,
+      SiwcSignInError.ClientIdMismatch,
       SiwcSignInError.InvalidGrant,
       is SiwcSignInError.TokenRejected,
       is SiwcSignInError.InvalidIdToken,

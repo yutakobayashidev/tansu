@@ -6,11 +6,11 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.concurrent.thread
 
-class InMemorySiwcCredentialStore(var stored: SiwcCredentials? = null) : SiwcCredentialStore {
-  override fun read(): SiwcCredentials? = stored
+class InMemorySiwcCredentialStore(var stored: SiwcStoredState? = null) : SiwcCredentialStore {
+  override fun read(): SiwcStoredState? = stored
 
-  override fun write(credentials: SiwcCredentials) {
-    stored = credentials
+  override fun write(state: SiwcStoredState) {
+    stored = state
   }
 
   override fun clear() {

@@ -41,8 +41,11 @@ sealed interface SiwcSignInError {
   /** コールバックに `code` が無い。 */
   data object MissingCode : SiwcSignInError
 
-  /** コールバックに発行済みの client_id が無く、保存済みの値も無い。 */
+  /** 初回の登録で、コールバックに発行済みの client_id が無い。登録が完了していない。 */
   data object MissingClientId : SiwcSignInError
+
+  /** 再認可のコールバックが、送ったものと違う client_id を返した。保存済みの登録を置き換えない。 */
+  data object ClientIdMismatch : SiwcSignInError
 
   /** コード・verifier・redirect_uri の不一致や期限切れ。新しい認可からやり直す。 */
   data object InvalidGrant : SiwcSignInError
@@ -50,7 +53,7 @@ sealed interface SiwcSignInError {
   /** ID トークンが無い、または署名・`iss`・`aud`・`exp`・`nonce` などの検証を通らなかった。 */
   data class InvalidIdToken(val reason: IdTokenRejection) : SiwcSignInError
 
-  /** 保存済みのアカウントと、新しい ID トークンの `sub` が一致しない。別のアカウントを使うにはサインアウトしてからやり直す。 */
+  /** 保存済みのアカウントと、新しい ID トークンの `sub` が一致しない。保存済みの登録は置き換えない。 */
   data object AccountMismatch : SiwcSignInError
 
   /** `invalid_grant` 以外でトークンエンドポイントが拒否した。 */
@@ -101,7 +104,9 @@ sealed interface AccessTokenResult {
 /**
  * SIWC のサインイン・トークンの更新・サインアウトをまとめる。
  *
- * 認可は `dynamic_agent_client` で始め、コールバックで返った発行済みの client_id を保存して交換と更新に使う。
+ * 初回の認可は `dynamic_agent_client` で始め、コールバックで返った発行済みの client_id を保存して交換と更新に使う。
+ * 2 回目以降（サインアウトの後を含む）は、保存済みの client_id と端末の `ext_agent_host_id` で再認可し、
+ * ChatGPT 側に登録を増やさない。
  * 認可ごとの使い捨ての値（verifier・state・nonce）はメモリにだけ置くので、承認中にプロセスが終了したら
  * その認可は完了できない。その場合も保存済みの状態は変わらず、利用者は最初からやり直せる。
  *
@@ -129,7 +134,7 @@ class SiwcSession(
 
   /** 保存済みのアクセストークンの期限。サインインしていなければ `null`。 */
   suspend fun accessTokenExpiresAtMillis(): Long? =
-    withContext(ioDispatcher) { mutex.withLock { store.read()?.tokens?.expiresAtMillis } }
+    withContext(ioDispatcher) { mutex.withLock { store.read()?.selected?.tokens?.expiresAtMillis } }
 
   /**
    * サインインする。
@@ -137,8 +142,7 @@ class SiwcSession(
    * 先にループバックの待ち受けを始めてから [openAuthorization] に認可 URL を渡し、コールバックを 1 回だけ受ける。
    * [onCallbackReceived] はコールバックを受けた直後（トークン交換の前）に呼ぶ。アプリへ戻す処理に使う。
    *
-   * [SiwcAuthState.PlanUsageDisabled] から始めたときは、もう一度許可を求める。保存済みの client_id があればそれで認可し、
-   * 同意画面を出させる（`prompt=consent`）。
+   * [SiwcAuthState.PlanUsageDisabled] から始めたときは、もう一度許可を求める。同意画面を出させる（`prompt=consent`）。
    */
   suspend fun signIn(
     openAuthorization: suspend (url: String) -> Boolean,
@@ -166,19 +170,11 @@ class SiwcSession(
     onCallbackReceived: suspend () -> Unit,
     reconsent: Boolean,
   ): SiwcSignInResult {
-    val request = AuthorizationRequest.create()
-    val savedClientId = if (reconsent) withContext(ioDispatcher) { mutex.withLock { store.read()?.clientId } } else null
+    val request = withContext(ioDispatcher) { mutex.withLock { prepareRequest(requestConsent = reconsent) } }
     val server = withContext(ioDispatcher) { LoopbackCallbackServer.open() }
     val callback =
       server.use {
-        val url =
-          request.authorizationUrl(
-            server.redirectUri,
-            endpoints,
-            clientId = savedClientId ?: Siwc.DYNAMIC_CLIENT_ID,
-            requestConsent = reconsent,
-          )
-        if (!openAuthorization(url)) {
+        if (!openAuthorization(request.authorizationUrl(server.redirectUri, endpoints))) {
           return failure(SiwcSignInError.BrowserUnavailable)
         }
         try {
@@ -196,12 +192,20 @@ class SiwcSession(
     }
     val code = callback["code"]?.takeIf { it.isNotEmpty() } ?: return failure(SiwcSignInError.MissingCode)
 
+    val returnedClientId = callback["client_id"]?.takeIf { it.isNotEmpty() }
+    val clientId =
+      if (request.isRegistration) {
+        returnedClientId?.takeIf { it != Siwc.DYNAMIC_CLIENT_ID } ?: return failure(SiwcSignInError.MissingClientId)
+      } else {
+        // 再認可のコールバックは client_id を省くことがある。その場合は送った値を使う。
+        if (returnedClientId != null && returnedClientId != request.clientId) {
+          return failure(SiwcSignInError.ClientIdMismatch)
+        }
+        request.clientId
+      }
+
     return withContext(ioDispatcher) {
       mutex.withLock {
-        val clientId =
-          callback["client_id"]?.takeIf { it.isNotEmpty() && it != Siwc.DYNAMIC_CLIENT_ID }
-            ?: store.read()?.clientId
-            ?: return@withLock failure(SiwcSignInError.MissingClientId)
         val exchanged = tokenClient.exchangeCode(clientId, code, request.codeVerifier, server.redirectUri)
         val response =
           when (exchanged) {
@@ -227,8 +231,9 @@ class SiwcSession(
             is IdTokenVerification.ServerError -> return@withLock failure(SiwcSignInError.ServerError(verified.statusCode))
             IdTokenVerification.NetworkError -> return@withLock failure(SiwcSignInError.NetworkError)
           }
-        // 既存のアカウントで再サインインしたときは、別のアカウントの資格情報で置き換えない。
-        val previousAccount = store.read()?.account
+        // 既存の登録で再サインインしたときは、別のアカウントの資格情報で置き換えない。
+        val saved = store.read()
+        val previousAccount = saved?.registrations?.firstOrNull { it.clientId == clientId }?.account
         if (
           previousAccount != null &&
             (previousAccount.issuer != identity.issuer || previousAccount.subject != identity.subject)
@@ -238,12 +243,17 @@ class SiwcSession(
         // トークン応答に scope が無ければ、コールバックで返った付与スコープを使う。
         val scope = response.scope ?: callback["scope"]
         // スコープが足りなくてもサインインは残し、プランを使わない状態にする（公式 Errors and recovery）。
-        store.write(
+        val registration =
           SiwcCredentials(
             clientId = clientId,
             tokens = response.toTokens(previousRefreshToken = null, scope = scope),
-            account = SiwcAccount(identity.issuer, identity.subject, identity.email, idToken),
+            account = SiwcAccount(identity.issuer, identity.subject, identity.email),
+            idToken = idToken,
           )
+        store.write(
+          (saved ?: SiwcStoredState(hostId = request.hostId))
+            .copy(hostId = saved?.hostId ?: request.hostId, selectedClientId = clientId)
+            .withRegistration(registration)
         )
         if (hasRequiredScope(scope)) SiwcSignInResult.Success else SiwcSignInResult.PlanUsageDeclined
       }
@@ -258,24 +268,31 @@ class SiwcSession(
   suspend fun accessToken(forceRefresh: Boolean = false): AccessTokenResult =
     withContext(ioDispatcher) {
       mutex.withLock {
-        val stored = store.read() ?: return@withLock AccessTokenResult.SignedOut.also { publish(null) }
-        val tokens = stored.tokens ?: return@withLock AccessTokenResult.ReauthRequired.also { publish(stored) }
-        if (!hasRequiredScope(tokens.scope)) return@withLock AccessTokenResult.PlanUsageDisabled.also { publish(stored) }
+        val saved = store.read()
+        val stored = saved?.selected ?: return@withLock AccessTokenResult.SignedOut.also { publish(saved) }
+        val tokens =
+          stored.tokens
+            ?: return@withLock (if (stored.idToken == null) AccessTokenResult.SignedOut else AccessTokenResult.ReauthRequired)
+              .also { publish(saved) }
+        if (!hasRequiredScope(tokens.scope)) return@withLock AccessTokenResult.PlanUsageDisabled.also { publish(saved) }
         if (!forceRefresh && clock() < tokens.expiresAtMillis - REFRESH_MARGIN_MILLIS) {
           return@withLock AccessTokenResult.Available(tokens.accessToken)
         }
-        val refreshToken = tokens.refreshToken ?: return@withLock requireReauth(stored)
+        val refreshToken = tokens.refreshToken ?: return@withLock requireReauth(saved, stored)
         when (val refreshed = tokenClient.refresh(stored.clientId, refreshToken)) {
           is TokenResult.Success -> {
             val response = refreshed.response
             val scope = response.scope ?: tokens.scope
-            val updated = stored.copy(tokens = response.toTokens(previousRefreshToken = refreshToken, scope = scope))
+            val updated =
+              saved.withRegistration(
+                stored.copy(tokens = response.toTokens(previousRefreshToken = refreshToken, scope = scope))
+              )
             store.write(updated)
             publish(updated)
             if (hasRequiredScope(scope)) AccessTokenResult.Available(response.accessToken)
             else AccessTokenResult.PlanUsageDisabled
           }
-          is TokenResult.Rejected -> requireReauth(stored)
+          is TokenResult.Rejected -> requireReauth(saved, stored)
           is TokenResult.ServerError,
           TokenResult.NetworkError -> AccessTokenResult.TemporarilyUnavailable
         }
@@ -290,35 +307,59 @@ class SiwcSession(
   suspend fun rejectAccessToken(rejectedAccessToken: String) {
     withContext(ioDispatcher) {
       mutex.withLock {
-        val stored = store.read() ?: return@withLock
-        if (stored.tokens?.accessToken == rejectedAccessToken) requireReauth(stored)
-      }
-    }
-  }
-
-  /** 保存したトークン・発行済みの client_id・アカウントを消す。以後は別のアカウントでサインインできる。 */
-  suspend fun signOut() {
-    withContext(ioDispatcher) {
-      mutex.withLock {
-        store.clear()
-        publish(null)
+        val saved = store.read() ?: return@withLock
+        val stored = saved.selected ?: return@withLock
+        if (stored.tokens?.accessToken == rejectedAccessToken) requireReauth(saved, stored)
       }
     }
   }
 
   /**
-   * トークンだけを消す。client_id は再サインインのコールバックに無い場合に備えて残し、
-   * アカウントは再サインインで同じアカウントかを確かめるために残す。
+   * サインアウトする。アクセス・リフレッシュ・ID トークンだけを消す。
+   *
+   * 発行済みの client_id とアカウントの対応、端末の `ext_agent_host_id` は残し、次のサインインで同じ登録を使う。
+   * ID トークンを消すので、次のサインインでは `id_token_hint` を送らず、残したメールアドレスを `login_hint` に使う。
    */
-  private fun requireReauth(stored: SiwcCredentials): AccessTokenResult {
-    val updated = stored.copy(tokens = null)
+  suspend fun signOut() {
+    withContext(ioDispatcher) {
+      mutex.withLock {
+        val saved = store.read() ?: return@withLock publish(null)
+        val stored = saved.selected ?: return@withLock publish(saved)
+        val updated = saved.withRegistration(stored.copy(tokens = null, idToken = null))
+        store.write(updated)
+        publish(updated)
+      }
+    }
+  }
+
+  /**
+   * 端末の `ext_agent_host_id` を用意し、選択中の登録があれば再認可、無ければ新しい登録の認可を作る。
+   *
+   * 公式の手順に合わせ、識別子は認可を始める前に保存する。
+   */
+  private fun prepareRequest(requestConsent: Boolean): AuthorizationRequest {
+    val saved = store.read()
+    val hostId =
+      saved?.hostId
+        ?: AuthorizationRequest.newHostId().also { hostId ->
+          store.write(saved?.copy(hostId = hostId) ?: SiwcStoredState(hostId = hostId))
+        }
+    return AuthorizationRequest.create(hostId, saved?.selected, requestConsent)
+  }
+
+  /**
+   * トークンだけを消す。client_id は再サインインで送るために残し、
+   * アカウントと ID トークンは再サインインで同じアカウントかを確かめ、ヒントとして送るために残す。
+   */
+  private fun requireReauth(saved: SiwcStoredState, stored: SiwcCredentials): AccessTokenResult {
+    val updated = saved.withRegistration(stored.copy(tokens = null))
     store.write(updated)
     publish(updated)
     return AccessTokenResult.ReauthRequired
   }
 
-  private fun publish(credentials: SiwcCredentials?) {
-    if (_state.value != SiwcAuthState.SigningIn) setState(credentials.toState())
+  private fun publish(saved: SiwcStoredState?) {
+    if (_state.value != SiwcAuthState.SigningIn) setState(saved.toState())
   }
 
   private fun setState(state: SiwcAuthState) {
@@ -354,12 +395,19 @@ class SiwcSession(
     internal fun hasRequiredScope(scope: String?): Boolean =
       scope?.split(' ', '+')?.contains(Siwc.REQUIRED_SCOPE) == true
 
-    private fun SiwcCredentials?.toState(): SiwcAuthState =
-      when {
-        this == null -> SiwcAuthState.SignedOut
-        tokens == null -> SiwcAuthState.ReauthRequired
-        !hasRequiredScope(tokens.scope) -> SiwcAuthState.PlanUsageDisabled
-        else -> SiwcAuthState.SignedIn
+    /**
+     * 選択中の登録から状態を決める。トークンが無くても ID トークンが残っていれば、サインアウトではなく
+     * 更新に失敗した状態である（サインアウトは ID トークンも消す）。
+     */
+    private fun SiwcStoredState?.toState(): SiwcAuthState {
+      val selected = this?.selected
+      return when {
+        selected == null -> SiwcAuthState.SignedOut
+        selected.tokens != null ->
+          if (hasRequiredScope(selected.tokens.scope)) SiwcAuthState.SignedIn else SiwcAuthState.PlanUsageDisabled
+        selected.idToken != null -> SiwcAuthState.ReauthRequired
+        else -> SiwcAuthState.SignedOut
       }
+    }
   }
 }
