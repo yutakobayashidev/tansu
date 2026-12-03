@@ -204,7 +204,15 @@ class SiwcSession(
     if (callback["state"] != request.state) return failure(SiwcSignInError.StateMismatch)
     callback["error"]?.let {
       // 同意を断ったのはサインインの失敗ではない。プランを使わない状態にし、API キーかもう一度の許可を選ばせる。
-      if (it == ACCESS_DENIED) return SiwcSignInResult.PlanUsageDeclined
+      if (it == ACCESS_DENIED) {
+        withContext(ioDispatcher) {
+          mutex.withLock {
+            val saved = store.read() ?: SiwcStoredState(hostId = request.hostId)
+            store.write(saved.copy(planUsageDeclined = true))
+          }
+        }
+        return SiwcSignInResult.PlanUsageDeclined
+      }
       return failure(SiwcSignInError.AuthorizationFailed(it))
     }
     val code = callback["code"]?.takeIf { it.isNotEmpty() } ?: return failure(SiwcSignInError.MissingCode)
@@ -269,7 +277,7 @@ class SiwcSession(
           )
         store.write(
           (saved ?: SiwcStoredState(hostId = request.hostId))
-            .copy(hostId = saved?.hostId ?: request.hostId, selectedClientId = clientId)
+            .copy(hostId = saved?.hostId ?: request.hostId, selectedClientId = clientId, planUsageDeclined = false)
             .withRegistration(registration)
         )
         if (hasRequiredScope(scope)) SiwcSignInResult.Success else SiwcSignInResult.PlanUsageDeclined
@@ -286,10 +294,18 @@ class SiwcSession(
     withContext(ioDispatcher) {
       mutex.withLock {
         val saved = store.read()
-        val stored = saved?.selected ?: return@withLock AccessTokenResult.SignedOut.also { publish(saved) }
+        val declined = saved?.planUsageDeclined == true
+        val stored =
+          saved?.selected
+            ?: return@withLock (if (declined) AccessTokenResult.PlanUsageDisabled else AccessTokenResult.SignedOut)
+              .also { publish(saved) }
         val tokens =
           stored.tokens
-            ?: return@withLock (if (stored.idToken == null) AccessTokenResult.SignedOut else AccessTokenResult.ReauthRequired)
+            ?: return@withLock when {
+                declined -> AccessTokenResult.PlanUsageDisabled
+                stored.idToken == null -> AccessTokenResult.SignedOut
+                else -> AccessTokenResult.ReauthRequired
+              }
               .also { publish(saved) }
         if (!hasRequiredScope(tokens.scope)) return@withLock AccessTokenResult.PlanUsageDisabled.also { publish(saved) }
         if (!forceRefresh && clock() < tokens.expiresAtMillis - REFRESH_MARGIN_MILLIS) {
@@ -345,9 +361,15 @@ class SiwcSession(
     withContext(ioDispatcher) {
       mutex.withLock {
         val saved = store.read() ?: return@withLock SiwcSignOutResult.SignedOut.also { publish(null) }
-        val stored = saved.selected ?: return@withLock SiwcSignOutResult.SignedOut.also { publish(saved) }
+        val stored =
+          saved.selected
+            ?: return@withLock SiwcSignOutResult.SignedOut.also {
+              val cleared = saved.copy(planUsageDeclined = false)
+              store.write(cleared)
+              publish(cleared)
+            }
         val revoked = stored.tokens?.refreshToken?.let { revoke(stored.clientId, it) } ?: true
-        val updated = saved.withRegistration(stored.copy(tokens = null, idToken = null))
+        val updated = saved.withRegistration(stored.copy(tokens = null, idToken = null)).copy(planUsageDeclined = false)
         store.write(updated)
         publish(updated)
         if (revoked) SiwcSignOutResult.SignedOut else SiwcSignOutResult.RevocationUnconfirmed
@@ -441,9 +463,10 @@ class SiwcSession(
     private fun SiwcStoredState?.toState(): SiwcAuthState {
       val selected = this?.selected
       return when {
-        selected == null -> SiwcAuthState.SignedOut
-        selected.tokens != null ->
+        selected?.tokens != null ->
           if (hasRequiredScope(selected.tokens.scope)) SiwcAuthState.SignedIn else SiwcAuthState.PlanUsageDisabled
+        this?.planUsageDeclined == true -> SiwcAuthState.PlanUsageDisabled
+        selected == null -> SiwcAuthState.SignedOut
         selected.idToken != null -> SiwcAuthState.ReauthRequired
         else -> SiwcAuthState.SignedOut
       }
