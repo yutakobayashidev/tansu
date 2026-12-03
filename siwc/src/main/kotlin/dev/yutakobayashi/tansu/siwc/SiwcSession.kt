@@ -303,7 +303,7 @@ class SiwcSession(
           stored.tokens
             ?: return@withLock when {
                 declined -> AccessTokenResult.PlanUsageDisabled
-                stored.idToken == null -> AccessTokenResult.SignedOut
+                stored.idToken == null && saved.hostId != null -> AccessTokenResult.SignedOut
                 else -> AccessTokenResult.ReauthRequired
               }
               .also { publish(saved) }
@@ -467,7 +467,9 @@ class SiwcSession(
           if (hasRequiredScope(selected.tokens.scope)) SiwcAuthState.SignedIn else SiwcAuthState.PlanUsageDisabled
         this?.planUsageDeclined == true -> SiwcAuthState.PlanUsageDisabled
         selected == null -> SiwcAuthState.SignedOut
-        selected.idToken != null -> SiwcAuthState.ReauthRequired
+        // 端末の識別子が無いのは #59 より前の形式。その形式でトークンが無いのは更新に失敗した後だけである
+        // （当時のサインアウトは保存値ごと消した）。
+        selected.idToken != null || this.hostId == null -> SiwcAuthState.ReauthRequired
         else -> SiwcAuthState.SignedOut
       }
     }

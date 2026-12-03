@@ -45,6 +45,8 @@ fun Failure.guidance(): FailureGuidance =
         AnalysisFailure.Restricted -> FailureGuidance(R.string.review_failed_restricted, opensSettings = true)
         AnalysisFailure.ReauthenticationRequired ->
           FailureGuidance(R.string.review_failed_reauthentication, opensSettings = true)
+        AnalysisFailure.PlanUsageNotAllowed ->
+          FailureGuidance(R.string.review_failed_plan_usage_not_allowed, opensSettings = true)
         AnalysisFailure.InvalidResponse -> FailureGuidance(R.string.review_failed_invalid_response)
         AnalysisFailure.UnreadableImage -> FailureGuidance(R.string.review_failed_unreadable_image)
       }

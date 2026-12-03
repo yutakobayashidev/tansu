@@ -43,11 +43,11 @@ class SiwcAuthMethod(
               rejectAccessToken(token.accessToken)
             }
           }
-        // PlanUsageDisabled は設定の SIWC の欄で、もう一度許可するか API キーの接続に切り替える。
-        // isReady が false になるので、ここへ来るのは解析を始めた後で状態が変わった場合だけである。
         AccessTokenResult.SignedOut,
-        AccessTokenResult.ReauthRequired,
-        AccessTokenResult.PlanUsageDisabled -> AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired)
+        AccessTokenResult.ReauthRequired -> AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired)
+        // isReady が false になるので、ここへ来るのは解析を始めた後で状態が変わった場合だけである。
+        // サインインし直しでは直らないので、もう一度許可するか API キーの接続に切り替える案内にする。
+        AccessTokenResult.PlanUsageDisabled -> AnalysisClientResult.Failed(AnalysisFailure.PlanUsageNotAllowed)
         AccessTokenResult.TemporarilyUnavailable -> AnalysisClientResult.Failed(AnalysisFailure.Network)
       }
     }

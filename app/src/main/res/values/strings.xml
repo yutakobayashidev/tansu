@@ -18,6 +18,7 @@
     <string name="review_failed_account_not_eligible">サインインした ChatGPT アカウントでは、プランで解析を利用できません。もう一度解析やサインインをしても変わりません。設定で API キーによる接続に切り替えられます。</string>
     <string name="review_failed_restricted">利用できる地域などの制限により、ChatGPT のプランで解析できませんでした。サインインし直しても変わりません。設定で API キーによる接続に切り替えられます。</string>
     <string name="review_failed_reauthentication">ChatGPT のサインインが無効になりました。設定でもう一度サインインしてから、解析してください。</string>
+    <string name="review_failed_plan_usage_not_allowed">ChatGPT のプランを使う許可がありません。設定でもう一度許可するか、API キーによる接続に切り替えてください。</string>
     <string name="review_failed_invalid_response">接続先の応答を読み取れませんでした。モデル名を確認してから、もう一度解析してください。</string>
     <string name="review_failed_unreadable_image">画像として読み取れなかったため、送信しませんでした。</string>
     <string name="review_failed_not_configured">接続先の設定を読み出せませんでした。設定を保存し直してから、もう一度解析してください。</string>
