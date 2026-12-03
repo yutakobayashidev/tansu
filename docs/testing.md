@@ -10,9 +10,23 @@ android-dev gradle testDebugUnitTest lintDebug
 android-dev gradle -Ptansu.siwc=true testDebugUnitTest lintDebug
 ```
 
-CI runs both builds. It does not run the instrumented tests in
-`app/src/androidTest/`; run them on the development AVD with
-`android-dev gradle connectedDebugAndroidTest`.
+CI runs both builds, including the Compose screen tests.
+
+Where a test goes:
+
+- **Compose screen tests** go in `app/src/test/` (or `testSiwcEnabled/` /
+  `testSiwcDisabled/` for flag-specific screens) and run on Robolectric. Annotate
+  the class with `@RunWith(RobolectricTestRunner::class)`,
+  `@GraphicsMode(GraphicsMode.Mode.NATIVE)` and
+  `@Config(qualifiers = "w411dp-h914dp-xxhdpi")`; Robolectric's default screen
+  (320x470dp) leaves parts of the screens off-screen, so `assertIsDisplayed`
+  fails.
+- **Instrumented tests** in `app/src/androidTest/` are only for what Robolectric
+  cannot emulate, such as Android Keystore (`KeystoreSecretCipherTest`). CI does
+  not run them; run them on the development AVD with
+  `android-dev gradle connectedDebugAndroidTest`.
+- **End-to-end flows** are Maestro flows, run on the emulator or a device as
+  described below.
 
 JVM unit tests share helpers in `app/src/test/kotlin/.../testing/`:
 

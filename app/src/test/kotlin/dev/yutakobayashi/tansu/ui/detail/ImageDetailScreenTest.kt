@@ -21,7 +21,15 @@ import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// 一般的なスマホの画面。Robolectric の既定（320x470dp）では画面外になる要素がある。
+@Config(qualifiers = "w411dp-h914dp-xxhdpi")
 class ImageDetailScreenTest {
 
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()

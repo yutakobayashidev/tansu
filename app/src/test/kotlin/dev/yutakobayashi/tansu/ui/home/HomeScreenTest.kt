@@ -17,10 +17,18 @@ import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * AC13: 設定未完了なら設定へ誘導する。解析ボタン自体はレビュー画面にあり、ReviewScreenTest で確かめる。
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// 一般的なスマホの画面。Robolectric の既定（320x470dp）では画面外になる要素がある。
+@Config(qualifiers = "w411dp-h914dp-xxhdpi")
 class HomeScreenTest {
 
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
