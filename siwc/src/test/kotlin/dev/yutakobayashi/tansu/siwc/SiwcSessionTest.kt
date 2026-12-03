@@ -243,6 +243,18 @@ class SiwcSessionTest {
   }
 
   @Test
+  fun `同意を断った状態は再起動しても残り、サインアウトで戻る`() = runBlocking {
+    session().signIn(browserRedirectingWith { mapOf("error" to "access_denied", "state" to it.getValue("state")) })
+
+    val restarted = session()
+    assertEquals(SiwcAuthState.PlanUsageDisabled, restarted.state.value)
+    assertEquals(AccessTokenResult.PlanUsageDisabled, restarted.accessToken())
+
+    restarted.signOut()
+    assertEquals(SiwcAuthState.SignedOut, session().state.value)
+  }
+
+  @Test
   fun `access_denied 以外の error は失敗にする`() = runBlocking {
     val session = session()
 
