@@ -218,6 +218,31 @@ class SiwcSessionTest {
   }
 
   @Test
+  fun `接続先が拒否したトークンを捨てて再サインインを促し、client_id は残す`() = runBlocking {
+    store.stored = signedIn(expiresAt = now + SiwcSession.REFRESH_MARGIN_MILLIS + 1)
+    val session = session()
+
+    session.rejectAccessToken("access-0")
+
+    assertEquals(SiwcAuthState.ReauthRequired, session.state.value)
+    assertNull(store.stored!!.tokens)
+    assertEquals(ISSUED_CLIENT_ID, store.stored!!.clientId)
+    assertEquals(0, tokenServer.requestCount)
+  }
+
+  @Test
+  fun `拒否されたトークンが既に置き換わっていれば何もしない`() = runBlocking {
+    val current = signedIn(expiresAt = now + SiwcSession.REFRESH_MARGIN_MILLIS + 1)
+    store.stored = current
+    val session = session()
+
+    session.rejectAccessToken("access-old")
+
+    assertEquals(SiwcAuthState.SignedIn, session.state.value)
+    assertEquals(current, store.stored)
+  }
+
+  @Test
   fun `更新でスコープが外れたら再サインインを促す`() = runBlocking {
     store.stored = signedIn(expiresAt = now - 1)
     tokenServer.enqueue(MockResponse().setBody(tokenJson(scope = "openid")))

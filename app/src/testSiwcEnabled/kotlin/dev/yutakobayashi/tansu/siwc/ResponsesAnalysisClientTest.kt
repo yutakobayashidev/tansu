@@ -178,17 +178,20 @@ class ResponsesAnalysisClientTest {
   fun `HTTP の失敗と SIWC のエラーコードを共通の分類に写し、送り直さない`() = runTest {
     val cases =
       listOf(
-        MockResponse().setResponseCode(401) to AnalysisFailure.Authentication,
-        MockResponse().setResponseCode(403) to AnalysisFailure.Authentication,
+        MockResponse().setResponseCode(401) to AnalysisFailure.ReauthenticationRequired,
+        MockResponse().setResponseCode(403) to AnalysisFailure.ReauthenticationRequired,
         MockResponse().setResponseCode(429) to AnalysisFailure.RateLimited,
         MockResponse().setResponseCode(400) to AnalysisFailure.InvalidResponse,
         MockResponse().setResponseCode(302).setHeader("Location", "https://example.invalid/") to AnalysisFailure.InvalidResponse,
         MockResponse()
           .setResponseCode(429)
-          .setBody("""{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}""") to AnalysisFailure.RateLimited,
+          .setBody("""{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}""") to AnalysisFailure.UsageLimitReached,
         MockResponse()
           .setResponseCode(403)
-          .setBody("""{"error":{"code":"subscription_sharing_usage_unavailable"}}""") to AnalysisFailure.Authentication,
+          .setBody("""{"error":{"code":"subscription_sharing_usage_unavailable"}}""") to AnalysisFailure.PlanUnavailable,
+        MockResponse()
+          .setResponseCode(403)
+          .setBody("""{"detail":{"code":"subscription_sharing_usage_unavailable"}}""") to AnalysisFailure.PlanUnavailable,
       )
     for ((response, failure) in cases) {
       server.enqueue(response)
@@ -202,7 +205,7 @@ class ResponsesAnalysisClientTest {
   fun `ストリーム中の利用上限のエラーも共通の分類に写す`() = runTest {
     enqueueStream(listOf(event("""{"type":"error","code":"subscription_sharing_usage_limit_exceeded","message":"x"}""")))
 
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.RateLimited), analyze())
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.UsageLimitReached), analyze())
   }
 
   @Test

@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * サインイン済みなら、トークンと [model] を [ResponsesAnalysisClient] に束ねて返す。
  * トークンは解析のたびに送信直前で [accessToken] から受け取る。期限が近ければ [SiwcSession.accessToken] が更新してから返す。
- * 自動リトライはしないので、401 を受けても強制更新して送り直すことはしない。
+ * 自動リトライはしないので、401 を受けても強制更新して送り直すことはしない。接続先がトークンを拒否したら
+ * [rejectAccessToken] に渡し、再サインインが要る状態にする。設定画面のサインイン状態を、解析の失敗の案内と揃えるため。
  */
 class SiwcAuthMethod(
   /** サインイン済みか。[SiwcSession.isSignedIn] を渡す。 */
@@ -20,12 +21,13 @@ class SiwcAuthMethod(
   private val accessToken: suspend () -> AccessTokenResult,
   private val model: suspend () -> String = { Siwc.DEFAULT_MODEL },
   private val client: ResponsesAnalysisClient = ResponsesAnalysisClient(),
+  private val rejectAccessToken: suspend (accessToken: String) -> Unit = {},
 ) : AuthMethod {
   constructor(
     session: SiwcSession,
     model: suspend () -> String = { Siwc.DEFAULT_MODEL },
     client: ResponsesAnalysisClient = ResponsesAnalysisClient(),
-  ) : this(session.isSignedIn, { session.accessToken() }, model, client)
+  ) : this(session.isSignedIn, { session.accessToken() }, model, client, session::rejectAccessToken)
 
   override val id: String = Siwc.AUTH_METHOD_ID
 
@@ -34,9 +36,14 @@ class SiwcAuthMethod(
     val model = model()
     return AnalysisClient { image ->
       when (val token = accessToken()) {
-        is AccessTokenResult.Available -> client.analyze(token.accessToken, model, image)
+        is AccessTokenResult.Available ->
+          client.analyze(token.accessToken, model, image).also { result ->
+            if (result == AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired)) {
+              rejectAccessToken(token.accessToken)
+            }
+          }
         AccessTokenResult.SignedOut,
-        AccessTokenResult.ReauthRequired -> AnalysisClientResult.Failed(AnalysisFailure.Authentication)
+        AccessTokenResult.ReauthRequired -> AnalysisClientResult.Failed(AnalysisFailure.ReauthenticationRequired)
         AccessTokenResult.TemporarilyUnavailable -> AnalysisClientResult.Failed(AnalysisFailure.Network)
       }
     }

@@ -1,0 +1,63 @@
+# yamllint disable rule:document-start
+# AC25: 利用上限・プラン未有効・再サインインが必要の失敗で、次の行動の案内と設定を開くボタンを出す。
+# 自動では再試行せず、利用者が「もう一度解析」を押すまで送らない。
+#
+# debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
+#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
+# 解析は debug ビルド専用の deep link で失敗を返す偽のクライアントに差し替え、HTTP を送らない。
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn: フォルダを選ぶ
+- tapOn: Pictures
+- tapOn: tansu-e2e
+- tapOn: USE THIS FOLDER
+- tapOn: ALLOW
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+# 利用上限: 時間を置けば使えることと、API キーの接続に切り替えられることを示す。
+- openLink: tansu-debug://fake-analysis?failure=usage-limit
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-a.jpg、未処理"
+- tapOn: 解析
+- extendedWaitUntil:
+    visible: ".*利用上限に達しました.*"
+    timeout: 10000
+- assertVisible: ".*API キーによる接続に切り替えて.*"
+- assertVisible: もう一度解析
+- tapOn: 設定を開く
+- extendedWaitUntil:
+    visible: 設定
+    timeout: 10000
+- back
+- back
+# プラン未有効
+- openLink: tansu-debug://fake-analysis?failure=plan-unavailable
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-a.jpg、未処理"
+- tapOn: もう一度解析
+- extendedWaitUntil:
+    visible: ".*プランでは、解析を利用できません.*"
+    timeout: 10000
+- assertVisible: 設定を開く
+- back
+# 再サインインが必要: 設定画面のサインインへ誘導する。
+- openLink: tansu-debug://fake-analysis?failure=reauthentication
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-a.jpg、未処理"
+- tapOn: もう一度解析
+- extendedWaitUntil:
+    visible: ".*もう一度サインインしてから.*"
+    timeout: 10000
+- tapOn: 設定を開く
+- extendedWaitUntil:
+    visible: 設定
+    timeout: 10000
