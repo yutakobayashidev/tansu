@@ -13,8 +13,16 @@
     <string name="siwc_plan_usage_disabled_body">ChatGPT のプランを使う許可がないため、プランでは解析しません。API キーによる接続を使うか、もう一度許可してください。</string>
     <string name="siwc_use_api_key">API キーを使う</string>
     <string name="siwc_allow_again">もう一度許可する</string>
-    <string name="siwc_sign_in">サインイン</string>
+    <!-- 公式の UI/UX ガイドラインが示すボタンの文言。英語のまま出す。 -->
+    <string name="siwc_sign_in" translatable="false">Continue with ChatGPT</string>
     <string name="siwc_sign_out">サインアウト</string>
+
+    <string name="siwc_usage_description">ChatGPT のプランの使用量は、ChatGPT の設定で確認・管理できます。</string>
+    <string name="siwc_using_plan">ChatGPT のプランを使用中</string>
+
+    <string name="siwc_plan_welcome_title">ChatGPT のプランを使用しています</string>
+    <string name="siwc_plan_welcome_body">tansu での名刺の解析には、ChatGPT のプランの利用枠を使います。使用量は ChatGPT の設定で確認・管理できます。</string>
+    <string name="siwc_plan_welcome_ok">OK</string>
 
     <string name="siwc_model_label">モデル</string>
     <string name="siwc_model_help">画像を読めるモデルから選びます</string>

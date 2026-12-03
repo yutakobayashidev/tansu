@@ -4,6 +4,20 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
+import dev.yutakobayashi.tansu.siwc.AccessTokenResult
+import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
+import dev.yutakobayashi.tansu.siwc.SiwcModelStore
+import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcomeStore
+import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
+import dev.yutakobayashi.tansu.ui.review.Failure
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -34,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -231,5 +246,173 @@ class FlaggedAuthMethodScreenTest {
     composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_IN).assertIsEnabled()
     // 案内どおりにサインアウトできる。
     composeTestRule.onNodeWithTag(SiwcSettingsTestTags.SIGN_OUT).assertIsDisplayed()
+  }
+
+  private val openedUris = mutableListOf<String>()
+  private val uriHandler =
+    object : UriHandler {
+      override fun openUri(uri: String) {
+        openedUris += uri
+      }
+    }
+
+  private class InMemoryWelcomeStore : SiwcPlanWelcomeStore {
+    var dismissed = false
+
+    override fun isDismissed(): Boolean = dismissed
+
+    override fun markDismissed() {
+      dismissed = true
+    }
+  }
+
+  private class InMemoryModelStore : SiwcModelStore {
+    override fun read(): String? = null
+
+    override fun write(model: String) = Unit
+  }
+
+  @Test
+  fun firstSignIn_showsPlanWelcomeOnlyOnce() {
+    // #63: 初めてサインインしたときだけ、ChatGPT のプランを使う案内を出す。OK で閉じたら、サインインし直しても出さない。
+    val authState = MutableStateFlow<SiwcAuthState>(SiwcAuthState.SignedOut)
+    val lastResult = MutableStateFlow<SiwcSignInResult?>(null)
+    val welcomeStore = InMemoryWelcomeStore()
+    fun newViewModel() =
+      SiwcSettingsViewModel(
+        authState = authState,
+        lastSignInResult = lastResult,
+        modelPreference = SiwcModelPreference(InMemoryModelStore()),
+        accessToken = { AccessTokenResult.SignedOut },
+        listModels = { SiwcModelsResult.NetworkError },
+        signOut = {},
+        planWelcome = SiwcPlanWelcome(welcomeStore),
+      )
+    val viewModel = MutableStateFlow(newViewModel())
+    composeTestRule.setContent {
+      val current by viewModel.collectAsState()
+      val uiState by current.uiState.collectAsStateWithLifecycle()
+      TansuTheme {
+        SiwcSettingsContent(
+          uiState = uiState,
+          onSignIn = {},
+          onAcceptConsent = {},
+          onDismissConsent = {},
+          onSignOut = {},
+          onSelectModel = {},
+          onReloadModels = {},
+          onUseApiKey = {},
+          onDismissPlanWelcome = current::dismissPlanWelcome,
+        )
+      }
+    }
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.PLAN_WELCOME).assertDoesNotExist()
+
+    // 初回のサインインに成功すると案内が出る。
+    composeTestRule.runOnUiThread {
+      authState.value = SiwcAuthState.SignedIn
+      lastResult.value = SiwcSignInResult.Success
+    }
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.PLAN_WELCOME).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_plan_welcome_title)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_plan_welcome_body)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.PLAN_WELCOME_OK).performClick()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.PLAN_WELCOME).assertDoesNotExist()
+
+    // サインアウトしてサインインし直しても、アプリを開き直しても出さない。
+    composeTestRule.runOnUiThread {
+      authState.value = SiwcAuthState.SignedOut
+      lastResult.value = null
+    }
+    composeTestRule.runOnUiThread {
+      viewModel.value = newViewModel()
+      authState.value = SiwcAuthState.SignedIn
+      lastResult.value = SiwcSignInResult.Success
+    }
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.STATUS).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_status_signed_in)).assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag(SiwcSettingsTestTags.PLAN_WELCOME).assertCountEquals(0)
+  }
+
+  @Test
+  fun siwcSettings_showContinueWithChatGptAndManageUsageLink() {
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+        TansuTheme {
+          SiwcSettingsContent(
+            uiState = SiwcSettingsUiState(model = Siwc.DEFAULT_MODEL),
+            onSignIn = {},
+            onAcceptConsent = {},
+            onDismissConsent = {},
+            onSignOut = {},
+            onSelectModel = {},
+            onReloadModels = {},
+            onUseApiKey = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithText("Continue with ChatGPT").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.MANAGE_USAGE).performClick()
+    assertEquals(listOf("https://chatgpt.com/settings/usage"), openedUris)
+  }
+
+  private fun showReview(authMethod: String, state: ReviewUiState, onOpenSettings: () -> Unit = {}) {
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalSelectedAuthMethod provides authMethod, LocalUriHandler provides uriHandler) {
+        TansuTheme {
+          ReviewScreen(
+            title = "card.jpg",
+            state = state,
+            isSettingsComplete = true,
+            onBack = {},
+            onOpenSettings = onOpenSettings,
+            onAnalyze = {},
+            onSelect = { _, _ -> },
+            onSave = {},
+          )
+        }
+      }
+    }
+  }
+
+  @Test
+  fun analysisWithChatGpt_showsUsingPlanAndManageUsageNearAnalyzeButton() {
+    showReview("siwc", ReviewUiState.NotAnalyzed())
+
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.USING_PLAN).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.siwc_using_plan)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.USING_PLAN_MANAGE_USAGE).performClick()
+    assertEquals(listOf("https://chatgpt.com/settings/usage"), openedUris)
+  }
+
+  @Test
+  fun analysisWithApiKey_doesNotShowUsingPlan() {
+    showReview(ByoAuthMethod.ID, ReviewUiState.NotAnalyzed())
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.ANALYZE_BUTTON).assertIsEnabled()
+    composeTestRule.onNodeWithTag(SiwcSettingsTestTags.USING_PLAN).assertDoesNotExist()
+  }
+
+  @Test
+  fun usageLimit_primaryActionOpensChatGptUsageSettings() {
+    // #63: 上限に達したら、主な操作は「使用量を管理」。API キーへの切り替え（設定を開く）はその下に副次的に出す。
+    var settingsOpened = 0
+    showReview("siwc", ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.UsageLimitReached))) {
+      settingsOpened += 1
+    }
+
+    val primary = composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_USAGE)
+    primary.assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.review_failed_usage_limit)).assertIsDisplayed()
+    val primaryTop = primary.fetchSemanticsNode().boundsInRoot.top
+    val secondaryTop =
+      composeTestRule.onNodeWithTag(ReviewTestTags.FAILURE_OPEN_SETTINGS).fetchSemanticsNode().boundsInRoot.top
+    assertTrue("使用量を管理が設定を開くより上にない", primaryTop < secondaryTop)
+
+    primary.performClick()
+    assertEquals(listOf("https://chatgpt.com/settings/usage"), openedUris)
+    assertEquals(0, settingsOpened)
   }
 }

@@ -2,9 +2,11 @@ package dev.yutakobayashi.tansu.data.auth
 
 import android.content.Context
 import dev.yutakobayashi.tansu.siwc.SharedPreferencesSiwcModelStore
+import dev.yutakobayashi.tansu.siwc.SharedPreferencesSiwcPlanWelcomeStore
 import dev.yutakobayashi.tansu.siwc.SiwcAuthMethod
 import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
 import dev.yutakobayashi.tansu.siwc.SiwcModelsClient
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
 import dev.yutakobayashi.tansu.siwc.SiwcSignInLauncher
 
 /** `tansu.siwc=true` のビルドに入る。SIWC モジュールの認証方式を登録する。 */
@@ -26,6 +28,17 @@ internal class SiwcDependencies private constructor(context: Context) {
     )
 
   val modelsClient: SiwcModelsClient = SiwcModelsClient()
+
+  /** 初回サインインの案内を閉じたか。 */
+  val planWelcome: SiwcPlanWelcome =
+    SiwcPlanWelcome(
+      SharedPreferencesSiwcPlanWelcomeStore(
+        context.applicationContext.getSharedPreferences(
+          SharedPreferencesSiwcPlanWelcomeStore.FILE_NAME,
+          Context.MODE_PRIVATE,
+        )
+      )
+    )
 
   companion object {
     @Volatile private var instance: SiwcDependencies? = null

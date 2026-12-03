@@ -68,6 +68,8 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.ui.home.FolderThumbnails
 import dev.yutakobayashi.tansu.ui.home.SettingsRequiredNotice
+import dev.yutakobayashi.tansu.ui.settings.AnalysisAuthMethodNotice
+import dev.yutakobayashi.tansu.ui.settings.LocalSelectedAuthMethod
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import kotlinx.coroutines.Dispatchers
 
@@ -226,7 +228,7 @@ private fun BeforeAnalysis(
               onClick = { uriHandler.openUri(CHATGPT_USAGE_URL) },
               modifier = Modifier.testTag(ReviewTestTags.FAILURE_OPEN_USAGE),
             ) {
-              Text(stringResource(R.string.review_failed_usage_open))
+              Text(stringResource(R.string.manage_usage))
             }
           }
           if (guidance.opensSettings) {
@@ -239,6 +241,8 @@ private fun BeforeAnalysis(
     } else {
       Text(stringResource(R.string.review_analyze_hint), style = MaterialTheme.typography.bodyMedium)
     }
+    // 解析に使う認証方式の表示（ChatGPT のプランを使用中、など）。解析できる状態のときだけ出す。
+    if (isSettingsComplete) AnalysisAuthMethodNotice(LocalSelectedAuthMethod.current)
     Button(
       onClick = onAnalyze,
       enabled = isSettingsComplete,

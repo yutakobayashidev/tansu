@@ -113,9 +113,9 @@ Maestro flows:
    The failure guidance flow (AC25, #62) uses the same setup. The debug link
    makes analysis fail as usage limit, temporarily unavailable, account not
    eligible, restricted, and re-sign-in required. The flow checks that usage
-   limit shows 「ChatGPT の使用量を開く」, that temporarily unavailable shows no
-   「設定を開く」 button, and that the other failures show their guidance and an
-   「設定を開く」 button:
+   limit shows 「使用量を管理」 as the primary action, that temporarily
+   unavailable shows no 「設定を開く」 button, and that the other failures show
+   their guidance and an 「設定を開く」 button:
 
    ```bash
    android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml

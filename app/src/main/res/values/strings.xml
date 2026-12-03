@@ -13,7 +13,7 @@
     <string name="review_failed_network">接続先から応答がありませんでした。ネットワークを確認してから、もう一度解析してください。</string>
     <string name="review_failed_rate_limited">利用上限に達しました。時間をおいてから、もう一度解析してください。</string>
     <string name="review_failed_usage_limit">ChatGPT のプランの利用上限に達しました。利用状況は ChatGPT の使用量の設定で確認できます。すぐに解析する場合は、設定で API キーによる接続に切り替えてください。</string>
-    <string name="review_failed_usage_open">ChatGPT の使用量を開く</string>
+    <string name="manage_usage">使用量を管理</string>
     <string name="review_failed_temporarily_unavailable">ChatGPT のプランが一時的に使えません。時間をおいてから、もう一度解析してください。サインインはそのまま使えます。</string>
     <string name="review_failed_account_not_eligible">サインインした ChatGPT アカウントでは、プランで解析を利用できません。もう一度解析やサインインをしても変わりません。設定で API キーによる接続に切り替えられます。</string>
     <string name="review_failed_restricted">利用できる地域などの制限により、ChatGPT のプランで解析できませんでした。サインインし直しても変わりません。設定で API キーによる接続に切り替えられます。</string>

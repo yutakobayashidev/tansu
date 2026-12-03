@@ -6,6 +6,7 @@ import dev.yutakobayashi.tansu.siwc.AccessTokenResult
 import dev.yutakobayashi.tansu.siwc.SiwcAuthState
 import dev.yutakobayashi.tansu.siwc.SiwcModelPreference
 import dev.yutakobayashi.tansu.siwc.SiwcModelsResult
+import dev.yutakobayashi.tansu.siwc.SiwcPlanWelcome
 import dev.yutakobayashi.tansu.siwc.SiwcSignInError
 import dev.yutakobayashi.tansu.siwc.SiwcSignInResult
 import kotlinx.coroutines.Job
@@ -36,6 +37,8 @@ data class SiwcSettingsUiState(
   val models: SiwcModelsState = SiwcModelsState.Idle,
   /** サインイン前の説明（同意画面）を出しているか。 */
   val isConsentVisible: Boolean = false,
+  /** 初回サインインの案内（ChatGPT のプランを使うことの説明）を出しているか。 */
+  val isPlanWelcomeVisible: Boolean = false,
 ) {
   val isSignedIn: Boolean
     get() = authState == SiwcAuthState.SignedIn
@@ -61,10 +64,17 @@ class SiwcSettingsViewModel(
   private val accessToken: suspend () -> AccessTokenResult,
   private val listModels: suspend (accessToken: String) -> SiwcModelsResult,
   private val signOut: suspend () -> Unit,
+  private val planWelcome: SiwcPlanWelcome,
 ) : ViewModel() {
   private val models = MutableStateFlow<SiwcModelsState>(SiwcModelsState.Idle)
   private val isConsentVisible = MutableStateFlow(false)
   private var loading: Job? = null
+
+  // サインインに成功し、案内をまだ閉じていなければ出す。閉じたら保存し、以後のサインインでは出さない。
+  private val isPlanWelcomeVisible =
+    combine(lastSignInResult, planWelcome.isDismissed) { result, dismissed ->
+      result == SiwcSignInResult.Success && !dismissed
+    }
 
   val uiState: StateFlow<SiwcSettingsUiState> =
     combine(authState, lastSignInResult, modelPreference.model, models, isConsentVisible) {
@@ -81,6 +91,7 @@ class SiwcSettingsViewModel(
           isConsentVisible = consent,
         )
       }
+      .combine(isPlanWelcomeVisible) { state, welcome -> state.copy(isPlanWelcomeVisible = welcome) }
       .stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -114,6 +125,10 @@ class SiwcSettingsViewModel(
   fun acceptConsent(startSignIn: () -> Unit) {
     isConsentVisible.value = false
     startSignIn()
+  }
+
+  fun dismissPlanWelcome() {
+    planWelcome.dismiss()
   }
 
   fun signOut() {
