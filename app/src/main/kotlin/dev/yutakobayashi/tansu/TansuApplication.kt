@@ -15,6 +15,8 @@ import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.SafFolderAccess
 import dev.yutakobayashi.tansu.data.folder.SharedPreferencesFolderStore
+import dev.yutakobayashi.tansu.data.qr.MlKitQrCodeScanner
+import dev.yutakobayashi.tansu.data.qr.QrCodeScanner
 import dev.yutakobayashi.tansu.data.settings.ByoSettingsRepository
 import dev.yutakobayashi.tansu.data.settings.ConnectionChecker
 import dev.yutakobayashi.tansu.data.settings.KeystoreSecretCipher
@@ -87,10 +89,19 @@ class AppContainer(context: Context) {
    */
   @Volatile var analysisClientOverride: AnalysisClientProvider? = null
 
+  /**
+   * QR コードの読み取りの差し替え。debug ビルドの E2E で、ML Kit のモデルを取得できない端末（Google Play の無い
+   * エミュレータなど）でも QR の値を重ねた画面を確かめるために使う。`null` なら ML Kit で読む。
+   */
+  @Volatile var qrCodeScannerOverride: QrCodeScanner? = null
+
+  private val qrCodeScanner: QrCodeScanner by lazy { MlKitQrCodeScanner() }
+
   val analysisRunner: AnalysisRunner by lazy {
     AnalysisRunner(
       repository = cardRepository,
       clientProvider = { (analysisClientOverride ?: authMethodSelection).analysisClient() },
+      qrCodeScanner = { image -> (qrCodeScannerOverride ?: qrCodeScanner).scan(image) },
       ioDispatcher = Dispatchers.IO,
     )
   }

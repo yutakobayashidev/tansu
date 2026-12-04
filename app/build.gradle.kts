@@ -110,6 +110,8 @@ dependencies {
   implementation(libs.okhttp)
   // 解析クライアントの型・スキーマ・指示文（ADR 0007）
   implementation(project(":analysis-core"))
+  // 名刺の QR コードを端末内で読む。モデルは Google Play 開発者サービスから取得する版（ADR 0013）
+  implementation(libs.mlkit.barcode.scanning)
 
   // Compose
   implementation(libs.androidx.compose.ui)

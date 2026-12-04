@@ -7,12 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,7 +26,9 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.domain.Attention
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CardDetails
+import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.ui.home.HomeTestTags
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
@@ -98,6 +102,34 @@ class ReviewScreenTest {
     composeTestRule.onNodeWithTag(ReviewTestTags.PAGER).performTouchInput { swipeLeft() }
     composeTestRule.onNodeWithTag(ReviewTestTags.property(1, "FN")).assertIsDisplayed()
     composeTestRule.onNodeWithTag(ReviewTestTags.property(1, "FN_ALT")).assertDoesNotExist()
+  }
+
+  /** ADR 0013: QR コードから読んだ値の行にだけ「QR」の印が出る。 */
+  @Test
+  fun valuesReadFromQrCodeAreMarked() {
+    val base =
+      Candidate.fromRaw(
+        HASH,
+        "検証 花子",
+        CardDetails.fromRaw(org = "株式会社見本システムズ", email = listOf("hanako@example.com"), url = listOf("https://example.org/", "https://example.com/")),
+      )
+    val fromQr =
+      base.copy(
+        qrValues =
+          setOf(
+            QrValue(CardField.Email, base.details.email.single()),
+            QrValue(CardField.Url, base.details.url[1]),
+          )
+      )
+    show(ReviewUiState.Reviewing(ReadResultReview.of(listOf(fromQr))))
+
+    val mark = string(R.string.review_from_qr)
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(0, "EMAIL", 0))
+      .assert(hasContentDescription(mark))
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(0, "URL", 1)).assert(hasContentDescription(mark))
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(0, "URL", 0)).assert(hasContentDescription(mark).not())
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(0, "FN")).assert(hasContentDescription(mark).not())
+    composeTestRule.onNodeWithTag(ReviewTestTags.property(0, "ORG")).assert(hasContentDescription(mark).not())
   }
 
   @Test

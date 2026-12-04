@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -62,9 +63,11 @@ import dev.yutakobayashi.tansu.domain.Attention
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CandidateReview
 import dev.yutakobayashi.tansu.domain.CardDetails
+import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.PropertyValue
+import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.ui.home.FolderThumbnails
 import dev.yutakobayashi.tansu.ui.home.SettingsRequiredNotice
@@ -366,46 +369,69 @@ private fun CandidatePage(
 private fun Properties(index: Int, review: CandidateReview) {
   val candidate = review.candidate
   val details = candidate.details
-  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+
+  @Composable
+  fun row(label: Int, field: CardField?, name: String, value: PropertyValue, position: Int = 0, attention: Attention = Attention.None) =
     PropertyRow(
-      label = stringResource(R.string.property_fn),
-      value = candidate.fn?.value ?: stringResource(R.string.review_empty_value),
-      attention = if (candidate.fn == null) Attention.Blocking else Attention.None,
-      tag = ReviewTestTags.property(index, "FN"),
+      label = stringResource(label),
+      value = value.value,
+      attention = attention,
+      tag = ReviewTestTags.property(index, name, position),
+      fromQr = field != null && candidate.isFromQr(field, value),
     )
-    details.fnAlt?.let {
-      PropertyRow(stringResource(R.string.property_fn_alt), it.value, tag = ReviewTestTags.property(index, "FN_ALT"))
-    }
-    details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
-    details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
-    details.orgAlt?.let { PropertyRow(stringResource(R.string.property_org_alt), it.value) }
-    details.orgUnit?.let { PropertyRow(stringResource(R.string.property_org_unit), it.value) }
-    details.title?.let { PropertyRow(stringResource(R.string.property_title), it.value) }
-    details.tel.forEach { PropertyRow(stringResource(R.string.property_tel), it.value) }
-    details.telCell.forEach { PropertyRow(stringResource(R.string.property_tel_cell), it.value) }
-    details.fax.forEach { PropertyRow(stringResource(R.string.property_fax), it.value) }
+
+  @Composable
+  fun rows(label: Int, field: CardField, name: String, values: List<PropertyValue>) =
+    values.forEachIndexed { position, value -> row(label, field, name, value, position) }
+
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    candidate.fn?.let { row(R.string.property_fn, CardField.Fn, "FN", it) }
+      ?: PropertyRow(
+        label = stringResource(R.string.property_fn),
+        value = stringResource(R.string.review_empty_value),
+        attention = Attention.Blocking,
+        tag = ReviewTestTags.property(index, "FN"),
+      )
+    details.fnAlt?.let { row(R.string.property_fn_alt, null, "FN_ALT", it) }
+    details.n?.let { row(R.string.property_n, CardField.N, "N", it) }
+    details.org?.let { row(R.string.property_org, CardField.Org, "ORG", it) }
+    details.orgAlt?.let { row(R.string.property_org_alt, null, "ORG_ALT", it) }
+    details.orgUnit?.let { row(R.string.property_org_unit, CardField.OrgUnit, "ORG_UNIT", it) }
+    details.title?.let { row(R.string.property_title, CardField.Title, "TITLE", it) }
+    rows(R.string.property_tel, CardField.Tel, "TEL", details.tel)
+    rows(R.string.property_tel_cell, CardField.TelCell, "TEL_CELL", details.telCell)
+    rows(R.string.property_fax, CardField.Fax, "FAX", details.fax)
     details.email.forEachIndexed { emailIndex, email ->
-      PropertyRow(
-        label = stringResource(R.string.property_email),
-        value = email.value,
+      row(
+        R.string.property_email,
+        CardField.Email,
+        "EMAIL",
+        email,
+        emailIndex,
         attention = if (emailIndex in review.malformedEmails) Attention.Warning else Attention.None,
-        tag = ReviewTestTags.property(index, "EMAIL", emailIndex),
       )
     }
-    details.adr?.let { PropertyRow(stringResource(R.string.property_adr), it.value) }
-    details.url.forEach { PropertyRow(stringResource(R.string.property_url), it.value) }
+    details.adr?.let { row(R.string.property_adr, CardField.Adr, "ADR", it) }
+    rows(R.string.property_url, CardField.Url, "URL", details.url)
     details.social.forEach { profile ->
       PropertyRow(
         stringResource(R.string.property_social),
         profile.service?.let { "${it.value}: ${profile.value.value}" } ?: profile.value.value,
       )
     }
-    details.note?.let { PropertyRow(stringResource(R.string.property_note), it.value) }
+    details.note?.let { row(R.string.property_note, null, "NOTE", it) }
   }
 }
 
+/** @param fromQr 値を QR コードから読んだ。値の横に「QR」の印を出す（ADR 0013）。 */
 @Composable
-internal fun PropertyRow(label: String, value: String, attention: Attention = Attention.None, tag: String? = null) {
+internal fun PropertyRow(
+  label: String,
+  value: String,
+  attention: Attention = Attention.None,
+  tag: String? = null,
+  fromQr: Boolean = false,
+) {
   val colors = attentionColors(attention)
   Surface(
     color = colors?.container ?: Color.Transparent,
@@ -415,10 +441,33 @@ internal fun PropertyRow(label: String, value: String, attention: Attention = At
     modifier =
       Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.let { if (tag != null) it.testTag(tag) else it },
   ) {
-    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+      Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalAlignment = Alignment.Top,
+    ) {
       Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(PROPERTY_LABEL_WIDTH))
       Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+      if (fromQr) QrMark()
     }
+  }
+}
+
+/** QR コードから読んだ値の印。 */
+@Composable
+private fun QrMark() {
+  val description = stringResource(R.string.review_from_qr)
+  Surface(
+    color = MaterialTheme.colorScheme.tertiaryContainer,
+    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    shape = RoundedCornerShape(4.dp),
+    modifier = Modifier.semantics { contentDescription = description },
+  ) {
+    Text(
+      stringResource(R.string.review_qr_mark),
+      style = MaterialTheme.typography.labelSmall,
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    )
   }
 }
 
@@ -514,6 +563,27 @@ private val PREVIEW_REVIEW =
     )
   )
 
+private val PREVIEW_QR_REVIEW =
+  ReadResultReview.of(
+    listOf(
+      Candidate.fromRaw(
+          PREVIEW_HASH,
+          "検証 花子",
+          CardDetails.fromRaw(org = "株式会社見本システムズ", telCell = listOf("090-0000-0000"), email = listOf("hanako@example.com")),
+        )
+        .let { candidate ->
+          candidate.copy(
+            qrValues =
+              setOf(
+                QrValue(CardField.Fn, candidate.fn!!),
+                QrValue(CardField.TelCell, candidate.details.telCell.single()),
+                QrValue(CardField.Email, candidate.details.email.single()),
+              )
+          )
+        }
+    )
+  )
+
 @Preview(showBackground = true)
 @Composable
 private fun ReviewScreenCandidatesPreview() {
@@ -521,6 +591,23 @@ private fun ReviewScreenCandidatesPreview() {
     ReviewScreen(
       title = "card-a.jpg",
       state = ReviewUiState.Reviewing(PREVIEW_REVIEW),
+      isSettingsComplete = true,
+      onBack = {},
+      onOpenSettings = {},
+      onAnalyze = {},
+      onSelect = { _, _ -> },
+      onSave = {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ReviewScreenQrPreview() {
+  TansuTheme {
+    ReviewScreen(
+      title = "card-qr.jpg",
+      state = ReviewUiState.Reviewing(PREVIEW_QR_REVIEW),
       isSettingsComplete = true,
       onBack = {},
       onOpenSettings = {},
