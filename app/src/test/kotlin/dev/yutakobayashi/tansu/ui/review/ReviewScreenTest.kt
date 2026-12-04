@@ -65,7 +65,14 @@ class ReviewScreenTest {
 
   private var deleteClicks = 0
 
-  private fun show(initial: ReviewUiState, isSettingsComplete: Boolean = true, loadBackImage: ImageLoader? = null) {
+  private var addBackClicks = 0
+
+  private fun show(
+    initial: ReviewUiState,
+    isSettingsComplete: Boolean = true,
+    loadBackImage: ImageLoader? = null,
+    canAddBack: Boolean = false,
+  ) {
     state = initial
     composeTestRule.setContent {
       CompositionLocalProvider(LocalUriHandler provides uriHandler) {
@@ -83,6 +90,7 @@ class ReviewScreenTest {
           },
           onSave = { saveClicks++ },
           onDeleteImage = { deleteClicks++ },
+          onAddBack = if (canAddBack) ({ addBackClicks++ }) else null,
           loadBackImage = loadBackImage,
         )
       }
@@ -176,6 +184,32 @@ class ReviewScreenTest {
     composeTestRule.onNodeWithTag(ReviewTestTags.SAVE_BUTTON).assertTextContains(string(R.string.review_save, 2))
     // 候補を切り替えても画像は同じ位置に残る。
     composeTestRule.onNodeWithTag(ReviewTestTags.IMAGE).assertIsDisplayed()
+  }
+
+  @Test
+  fun oneSidedImageOffersToAddABack() {
+    // ADR 0016
+    show(ReviewUiState.NotAnalyzed(), canAddBack = true)
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.ADD_BACK).assertIsDisplayed().performClick()
+
+    assertEquals(1, addBackClicks)
+  }
+
+  @Test
+  fun twoSidedImageDoesNotOfferToAddABack() {
+    show(ReviewUiState.NotAnalyzed(), loadBackImage = { null }, canAddBack = true)
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.ADD_BACK).assertDoesNotExist()
+  }
+
+  @Test
+  fun reviewOfAnotherAnalysisTellsThatSavingReplacesTheSavedCards() {
+    show(ReviewUiState.Reviewing(ReadResultReview.of(listOf(candidate("山田 太郎"))), replaces = 2))
+
+    composeTestRule
+      .onNodeWithTag(ReviewTestTags.REPLACES_NOTICE)
+      .assertTextContains("2", substring = true)
   }
 
   @Test

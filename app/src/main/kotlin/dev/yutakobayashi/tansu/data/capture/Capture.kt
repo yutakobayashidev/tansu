@@ -22,4 +22,7 @@ object CaptureFileNames {
     val stamp = TIMESTAMP.format(takenAt)
     return (1..pageCount).map { page -> "tansu-$stamp-$page.jpg" }
   }
+
+  /** 後から足した裏（ADR 0016）の名前。表とは別の日時になるので、裏だと分かる `-2` を付ける。 */
+  fun backOf(takenAt: LocalDateTime): String = "tansu-${TIMESTAMP.format(takenAt)}-2.jpg"
 }

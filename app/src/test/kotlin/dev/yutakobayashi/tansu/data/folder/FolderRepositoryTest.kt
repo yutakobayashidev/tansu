@@ -17,12 +17,14 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -424,6 +426,51 @@ class FolderRepositoryTest {
   }
 
   @Test
+  fun addingABackLaterPairsItWithTheFrontAndHidesIt() = runTest {
+    // ADR 0016: 片面の画像に、後から撮った裏を足す。
+    repository.select(TREE)
+    val front = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT).single()
+
+    repository.addBack(front.uri, fakePage(AWAITING), TAKEN_AT.plusMinutes(5))
+
+    assertEquals(hash(AWAITING), cards.backOf(hash(NEW)))
+    assertEquals(
+      listOf("tansu-20261204-093005-1.jpg", "tansu-20261204-093505-2.jpg"),
+      access.documents.map { it.document.displayName },
+    )
+    val image = repository.withProgress((repository.list() as FolderListing.Listed).images).single()
+    assertEquals(front.uri, image.uri)
+    assertTrue(image.isTwoSided)
+    val imported = repository.import(front.uri).sourceImage
+    assertTrue(repository.importBack(imported))
+  }
+
+  @Test
+  fun addingABackWithoutWritePermissionSavesNothing() = runTest {
+    repository.select(TREE)
+    val front = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT).single()
+    access.writable.clear()
+
+    assertThrows(FolderNotWritableException::class.java) {
+      runBlocking { repository.addBack(front.uri, fakePage(AWAITING), TAKEN_AT) }
+    }
+
+    assertEquals(1, access.documents.size)
+    assertNull(cards.backOf(hash(NEW)))
+  }
+
+  @Test
+  fun addingTheSameImageAsTheBackIsRejected() = runTest {
+    repository.select(TREE)
+    val front = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT).single()
+
+    assertThrows(IOException::class.java) { runBlocking { repository.addBack(front.uri, fakePage(NEW), TAKEN_AT.plusMinutes(5)) } }
+
+    assertEquals(1, access.documents.size)
+    assertNull(cards.backOf(hash(NEW)))
+  }
+
+  @Test
   fun deletingCompletelyRemovesTheFolderImagesAndEverythingSavedFromThem() = runTest {
     // ADR 0016: 両面の名刺を完全に消すと、フォルダの表と裏、保存した名刺、アプリ内の複製、組の記録が消える。
     repository.select(TREE)
@@ -492,6 +539,35 @@ class FolderRepositoryTest {
 
     assertEquals(listOf("copy.jpg"), access.documents.map { it.document.displayName })
     assertEquals(1, cards.cards(hash(COMPLETED)).size)
+  }
+
+  @Test
+  fun deletingASavedImageWhenTheFolderCannotBeListedDeletesNothing() = runTest {
+    // フォルダを調べられないときは、元の画像が残っているかもしれない。名刺だけを消さない。
+    repository.select(TREE)
+    repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    complete(COMPLETED)
+    access.folderExists = false
+
+    assertEquals(ImageDeletion.Failed, repository.deleteCompletely(hash(COMPLETED)))
+
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+    assertEquals(1, access.documents.size)
+  }
+
+  @Test
+  fun deletingOneOfTwoCopiesOfATwoSidedFrontKeepsTheBack() = runTest {
+    // 同じ内容の表がもう 1 枚あるなら、裏と名刺はその表のものとして残す。
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED), fakePage(AWAITING)), TAKEN_AT)
+    access.documents += document("copy.jpg", lastModified = 1_000, bytes = COMPLETED)
+    complete(COMPLETED)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(saved[0].uri))
+
+    assertEquals(setOf("copy.jpg", "tansu-20261204-093005-2.jpg"), access.documents.map { it.document.displayName }.toSet())
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+    assertEquals(hash(AWAITING), cards.backOf(hash(COMPLETED)))
   }
 
   @Test
