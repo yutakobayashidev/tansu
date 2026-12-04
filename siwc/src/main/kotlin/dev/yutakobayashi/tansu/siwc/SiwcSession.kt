@@ -64,6 +64,9 @@ sealed interface SiwcSignInError {
 
   data object NetworkError : SiwcSignInError
 
+  /** 保存した資格情報を今は読めない（[SiwcStoreUnavailableException]）。何も変えていない。 */
+  data object StorageUnavailable : SiwcSignInError
+
   /** ブラウザを開けなかった（Custom Tabs に対応するブラウザが無いなど）。 */
   data object BrowserUnavailable : SiwcSignInError
 
@@ -93,6 +96,9 @@ sealed interface SiwcSignOutResult {
    * 利用者は ChatGPT の設定から接続を解除できる。
    */
   data object RevocationUnconfirmed : SiwcSignOutResult
+
+  /** 保存した資格情報を今は読めず、サインアウトできなかった。サインインしたままである。 */
+  data object StorageUnavailable : SiwcSignOutResult
 }
 
 /** 解析に使うアクセストークンの取得結果。 */
@@ -141,7 +147,8 @@ class SiwcSession(
   private val sleep: suspend (millis: Long) -> Unit = { delay(it) },
 ) {
   private val mutex = Mutex()
-  private val _state = MutableStateFlow(store.read().toState())
+  // 起動時に資格情報を読めなくても、消さずにサインアウトとして始める。次に読めたときの状態で置き換わる。
+  private val _state = MutableStateFlow(readOrNullIfUnavailable().toState())
 
   val state: StateFlow<SiwcAuthState> = _state.asStateFlow()
 
@@ -152,7 +159,14 @@ class SiwcSession(
 
   /** 保存済みのアクセストークンの期限。サインインしていなければ `null`。 */
   suspend fun accessTokenExpiresAtMillis(): Long? =
-    withContext(ioDispatcher) { mutex.withLock { store.read()?.selected?.tokens?.expiresAtMillis } }
+    withContext(ioDispatcher) { mutex.withLock { readOrNullIfUnavailable()?.selected?.tokens?.expiresAtMillis } }
+
+  private fun readOrNullIfUnavailable(): SiwcStoredState? =
+    try {
+      store.read()
+    } catch (_: SiwcStoreUnavailableException) {
+      null
+    }
 
   /**
    * サインインする。
@@ -166,11 +180,14 @@ class SiwcSession(
     openAuthorization: suspend (url: String) -> Boolean,
     onCallbackReceived: suspend () -> Unit = {},
   ): SiwcSignInResult {
-    val previous = _state.value
+    // 進行中のサインインを取り消してやり直すときも、サインインを始める前の状態を基準にする。
+    val previous = settledState
     setState(SiwcAuthState.SigningIn)
     val result =
       try {
         runSignIn(openAuthorization, onCallbackReceived, reconsent = previous == SiwcAuthState.PlanUsageDisabled)
+      } catch (_: SiwcStoreUnavailableException) {
+        failure(SiwcSignInError.StorageUnavailable)
       } finally {
         // キャンセルされても SigningIn のまま残さない。
         if (_state.value == SiwcAuthState.SigningIn) setState(previous)
@@ -295,9 +312,19 @@ class SiwcSession(
    * @param forceRefresh API が 401 を返したときなど、期限前でも更新する。
    */
   suspend fun accessToken(forceRefresh: Boolean = false): AccessTokenResult =
+    try {
+      readAccessToken(forceRefresh)
+    } catch (_: SiwcStoreUnavailableException) {
+      // 資格情報を今は読めない。消さずに、あとでもう一度試せる失敗として返す。
+      AccessTokenResult.TemporarilyUnavailable
+    }
+
+  private suspend fun readAccessToken(forceRefresh: Boolean): AccessTokenResult =
     withContext(ioDispatcher) {
       mutex.withLock {
         val saved = store.read()
+        // 起動時に読めなかった場合に備え、読めた状態を反映する。
+        publish(saved)
         val declined = saved?.planUsageDeclined == true
         val stored =
           saved?.selected
@@ -348,7 +375,7 @@ class SiwcSession(
   suspend fun rejectAccessToken(rejectedAccessToken: String) {
     withContext(ioDispatcher) {
       mutex.withLock {
-        val saved = store.read() ?: return@withLock
+        val saved = readOrNullIfUnavailable() ?: return@withLock
         val stored = saved.selected ?: return@withLock
         if (stored.tokens?.accessToken == rejectedAccessToken) requireReauth(saved, stored)
       }
@@ -366,6 +393,13 @@ class SiwcSession(
    * ID トークンを消すので、次のサインインでは `id_token_hint` を送らず、残したメールアドレスを `login_hint` に使う。
    */
   suspend fun signOut(): SiwcSignOutResult =
+    try {
+      revokeAndClear()
+    } catch (_: SiwcStoreUnavailableException) {
+      SiwcSignOutResult.StorageUnavailable
+    }
+
+  private suspend fun revokeAndClear(): SiwcSignOutResult =
     withContext(ioDispatcher) {
       mutex.withLock {
         val saved = store.read() ?: return@withLock SiwcSignOutResult.SignedOut.also { publish(null) }
@@ -436,7 +470,11 @@ class SiwcSession(
     if (_state.value != SiwcAuthState.SigningIn) setState(saved.toState())
   }
 
+  /** サインイン中（[SiwcAuthState.SigningIn]）を除いた、直近の状態。 */
+  @Volatile private var settledState: SiwcAuthState = _state.value
+
   private fun setState(state: SiwcAuthState) {
+    if (state != SiwcAuthState.SigningIn) settledState = state
     _state.value = state
     _isSignedIn.value = state == SiwcAuthState.SignedIn
   }

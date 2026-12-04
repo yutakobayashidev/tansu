@@ -1,6 +1,10 @@
 package dev.yutakobayashi.tansu.siwc
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -278,6 +282,34 @@ class SiwcSessionTest {
     assertEquals(SiwcSignInResult.Failure(SiwcSignInError.AuthorizationFailed("server_error")), result)
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
     assertEquals(0, tokenServer.requestCount)
+  }
+
+  @Test
+  fun `待っているサインインを取り消してやり直しても、始める前の状態を基準にする`() = runBlocking {
+    // ブラウザを閉じてしまったあと、もう一度押してやり直す場合。
+    store.stored = signedIn(expiresAt = now + 3_600_000).withTokens(SiwcTokens("access-0", "refresh-0", now + 3_600_000, "openid"))
+    val session = session()
+    assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
+    val abandoned = launch(Dispatchers.IO) { session.signIn(openAuthorization = { true }) }
+    withTimeout(5_000) { session.state.first { it == SiwcAuthState.SigningIn } }
+    var authorizeQuery: Map<String, String> = emptyMap()
+
+    // 前のサインインの後始末（状態を戻す）を待たずに、次を始める。
+    abandoned.cancel()
+    val result =
+      session.signIn(
+        browserRedirectingWith { query ->
+          authorizeQuery = query
+          tokenServer.enqueue(MockResponse().setBody(tokenJson(idToken = idToken(query.getValue("nonce")))))
+          mapOf("code" to "auth-code", "state" to query.getValue("state"), "scope" to GRANTED_SCOPE)
+        }
+      )
+    abandoned.join()
+
+    assertEquals(SiwcSignInResult.Success, result)
+    // 「プランは使わない」から始めたことを覚えていて、同意画面を求める。
+    assertEquals("consent", authorizeQuery["prompt"])
+    assertEquals(SiwcAuthState.SignedIn, session.state.value)
   }
 
   @Test
@@ -619,6 +651,38 @@ class SiwcSessionTest {
       assertEquals(code, AccessTokenResult.ReauthRequired, session().accessToken())
       assertNull(code, selected().tokens)
     }
+  }
+
+  @Test
+  fun `資格情報を一時的に読めないときは、消さずに一時的な失敗として返す`() = runBlocking {
+    val before = signedIn(expiresAt = now + 3_600_000)
+    store.stored = before
+    val session = session()
+    store.unavailable = true
+
+    assertEquals(AccessTokenResult.TemporarilyUnavailable, session.accessToken())
+    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.StorageUnavailable), session.signIn(approved(tokenBody = null)))
+    assertEquals(SiwcSignOutResult.StorageUnavailable, session.signOut())
+    session.rejectAccessToken("access-0")
+
+    assertEquals(before, store.stored)
+    assertEquals(0, tokenServer.requestCount)
+    store.unavailable = false
+    assertTrue(session.accessToken() is AccessTokenResult.Available)
+    assertEquals(SiwcAuthState.SignedIn, session.state.value)
+  }
+
+  @Test
+  fun `起動時に資格情報を読めなくても落ちず、読めるようになったらサインイン済みに戻る`() = runBlocking {
+    store.stored = signedIn(expiresAt = now + 3_600_000)
+    store.unavailable = true
+    val session = session()
+    assertEquals(SiwcAuthState.SignedOut, session.state.value)
+
+    store.unavailable = false
+
+    assertTrue(session.accessToken() is AccessTokenResult.Available)
+    assertEquals(SiwcAuthState.SignedIn, session.state.value)
   }
 
   @Test
