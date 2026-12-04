@@ -36,6 +36,12 @@ internal interface CardDao {
     to: StoredAnalysisStatus,
   ): Int
 
+  @Query(
+    "UPDATE analysis SET model = :model, prompt_version = :promptVersion, analyzed_at = :analyzedAt " +
+      "WHERE source_image = :sourceImage",
+  )
+  suspend fun setProvenance(sourceImage: String, model: String?, promptVersion: String?, analyzedAt: Long?)
+
   @Query("UPDATE analysis SET candidate_count = :count WHERE source_image = :sourceImage")
   suspend fun setCandidateCount(sourceImage: String, count: Int)
 
