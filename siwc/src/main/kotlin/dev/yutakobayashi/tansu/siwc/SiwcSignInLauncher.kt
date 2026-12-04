@@ -8,10 +8,12 @@ import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,25 +66,38 @@ class SiwcSignInLauncher(
       }
   }
 
-  /** サインインを始める。進行中のものがあれば取り消してから始める。 */
+  /**
+   * サインインを始める。進行中のものがあれば取り消してから始める。
+   *
+   * ブラウザを閉じてしまったときは、コールバックの時間切れを待たずに、もう一度押してやり直せる。
+   */
   fun start(activity: Activity) {
-    job?.cancel()
+    val previous = job
     val returnTo = ComponentName(activity, activity.javaClass)
     val activityRef = WeakReference(activity)
     _lastResult.value = null
     _lastSignOutResult.value = null
     job =
       scope.launch {
+        // 前のサインインが待ち受けを閉じ、状態を戻し終えてから始める。
+        previous?.cancelAndJoin()
         _lastResult.value =
-          session.signIn(
-            openAuthorization = { url ->
-              withContext(Dispatchers.Main.immediate) {
-                val host = activityRef.get() ?: return@withContext false
-                openCustomTab(host, url)
-              }
-            },
-            onCallbackReceived = { withContext(Dispatchers.Main.immediate) { bringToFront(returnTo) } },
-          )
+          try {
+            session.signIn(
+              openAuthorization = { url ->
+                withContext(Dispatchers.Main.immediate) {
+                  val host = activityRef.get() ?: return@withContext false
+                  openCustomTab(host, url)
+                }
+              },
+              onCallbackReceived = { withContext(Dispatchers.Main.immediate) { bringToFront(returnTo) } },
+            )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            // 待ち受けを開けないなどの想定外の失敗で、アプリを落とさない。
+            SiwcSignInResult.Failure(SiwcSignInError.NetworkError)
+          }
       }
   }
 
