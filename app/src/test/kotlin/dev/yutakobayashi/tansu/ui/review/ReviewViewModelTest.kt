@@ -130,6 +130,38 @@ class ReviewViewModelTest {
     queue.enqueue(DOCUMENT)
     withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
     assertEquals(2, api.requestCount)
+    // 解析し直していないので、理由は覚えたままにする。
+    assertEquals(setOf(DOCUMENT), queue.failures.value.keys)
+  }
+
+  /** [failure] を覚えていて、何も解析しない列。 */
+  private fun queueRemembering(failure: QueuedAnalysisFailure) =
+    object : AnalysisQueue {
+      override val pending = MutableStateFlow(emptySet<String>())
+      override val failures = MutableStateFlow(mapOf(DOCUMENT to failure))
+
+      override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+    }
+
+  @Test
+  fun reopeningAfterTheImageCouldNotBeReadOffersAnalysisAgain() = runBlocking {
+    // 一時的に読めなかっただけの画像を、プロセスを終えるまで解析できなくしない。
+    val opened = viewModel(queueRemembering(QueuedAnalysisFailure.Unavailable)).await { it !is ReviewUiState.Loading }
+
+    assertEquals(ReviewUiState.NotAnalyzed(Failure.Unknown), opened)
+  }
+
+  @Test
+  fun rememberedFailureIsIgnoredOnceTheSameContentHasBeenAnalyzed() = runBlocking {
+    // 同じ内容の別の画像で解析が進んでいれば、古い理由ではなくその結果を出す。
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    val real = queue()
+    real.enqueue(DOCUMENT)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { real.pending.first { it.isEmpty() } } }
+
+    val opened = viewModel(queueRemembering(QueuedAnalysisFailure.NotConfigured)).await { it !is ReviewUiState.Loading }
+
+    assertTrue(opened.toString(), opened is ReviewUiState.Reviewing)
   }
 
   @Test

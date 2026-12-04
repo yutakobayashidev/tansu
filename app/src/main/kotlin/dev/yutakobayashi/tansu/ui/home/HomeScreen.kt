@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -271,12 +272,16 @@ private fun CaptureDialog(capture: CaptureUiState, onRepickFolder: () -> Unit, o
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.capture_ok)) } },
       )
     // 保存先の確認・スキャナの起動・保存の間は、ほかの操作を受け付けない。途中で別の画面へ移ると、
-    // 戻ったときにスキャナや解析画面が不意に開くため。保存中以外は「戻る」でやめられる。
+    // 戻ったときにスキャナや解析画面が不意に開くため。途中で閉じると、取り消したはずの撮影が進んだり
+    // スキャナを二重に開けたりするので、閉じさせない。スキャナとフォルダ選択は、閉じれば必ず結果を返す。
     CaptureUiState.Waiting,
     CaptureUiState.Scan,
     CaptureUiState.PickFolder,
     CaptureUiState.Saving ->
-      Dialog(onDismissRequest = { if (capture != CaptureUiState.Saving) onDismiss() }) {
+      Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+      ) {
         Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.testTag(HomeTestTags.CAPTURE_BUSY)) {
           Row(
             Modifier.padding(24.dp),

@@ -98,38 +98,47 @@ class ReviewViewModel(
           return
         }
     _backImage.value = folders.backImage(hash)
-    showResult(hash)
+    showResult(hash, justAnalyzed = false)
   }
 
   /**
    * 列の解析が終わるのを待ってから、[hash] の解析の結果を出す。
    *
-   * この画像が列に無くても、同じ内容の別の画像を列が解析している間は `解析中` なので、列が空くのを待って読み直す。
+   * この画像が列に無くても、同じ内容の別の画像を列が解析している間は `解析中` なので、列が進むたびに読み直す。
+   *
+   * @param justAnalyzed 解析ボタンを押した直後か。画像を読めなかったことは、そのときだけ出す。
+   *   開き直したときは解析ボタンを出し、解析し直せるようにする。
    */
-  private suspend fun showResult(hash: ContentHash) {
+  private suspend fun showResult(hash: ContentHash, justAnalyzed: Boolean) {
     while (true) {
-      if (documentUri in analysisQueue.pending.value) {
+      val pending = analysisQueue.pending.value
+      if (documentUri in pending) {
         _state.value = ReviewUiState.Analyzing
         analysisQueue.pending.first { documentUri !in it }
+        continue
       }
       val analysis = cards.analysis(hash)
       if (analysis != null) sourceImage = hash
-      if (analysis?.status == AnalysisStatus.Analyzing && analysisQueue.pending.value.isNotEmpty()) {
-        _state.value = ReviewUiState.Analyzing
-        analysisQueue.pending.first { it.isEmpty() }
-        continue
+      if (analysis?.status == AnalysisStatus.Analyzing) {
+        val current = analysisQueue.pending.value
+        if (current.isNotEmpty()) {
+          _state.value = ReviewUiState.Analyzing
+          analysisQueue.pending.first { it != current }
+          continue
+        }
+        // 読んでいる間に列が空いた。状態が古いかもしれないので読み直す。
+        if (pending.isNotEmpty()) continue
       }
+      // 列が覚えている理由は、解析がまだ進んでいないときだけ使う。同じ内容の別の画像で解析が進んでいれば、その結果を出す。
+      val unresolved = analysis == null || analysis.status == AnalysisStatus.NotAnalyzed || analysis.status == AnalysisStatus.Failed
+      val failure = analysisQueue.failures.value[documentUri].takeIf { unresolved }
       _state.value =
-        when (val failure = analysisQueue.failures.value[documentUri]) {
-          QueuedAnalysisFailure.Unavailable -> ReviewUiState.Unavailable
+        when (failure) {
+          QueuedAnalysisFailure.Unavailable ->
+            if (justAnalyzed) ReviewUiState.Unavailable else ReviewUiState.NotAnalyzed(Failure.Unknown)
           QueuedAnalysisFailure.NotConfigured -> ReviewUiState.NotAnalyzed(Failure.NotConfigured)
-          is QueuedAnalysisFailure.Analysis ->
-            // 列が失敗を記録した後に解析し直して進んでいれば、その結果を出す。
-            if (analysis == null || analysis.status == AnalysisStatus.Failed) {
-              ReviewUiState.NotAnalyzed(Failure.Analysis(failure.reason))
-            } else {
-              analysis.toUiState()
-            }
+          QueuedAnalysisFailure.Unexpected -> ReviewUiState.NotAnalyzed(Failure.Unknown)
+          is QueuedAnalysisFailure.Analysis -> ReviewUiState.NotAnalyzed(Failure.Analysis(failure.reason))
           null -> analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
         }
       return
@@ -154,7 +163,7 @@ class ReviewViewModel(
             _state.value = ReviewUiState.Unavailable
             return@launch
           }
-      showResult(hash)
+      showResult(hash, justAnalyzed = true)
     }
   }
 

@@ -142,8 +142,8 @@ class HomeScreenTest {
   }
 
   @Test
-  fun savingCoversTheScreenSoOtherScreensCannotBeOpened() {
-    // 保存中に別の画面へ移ると、戻ったときにスキャナが不意に開く。保存が終わるまで操作を受け付けない。
+  fun savingShowsABusyDialogOverTheScreen() {
+    // 保存中に別の画面へ移ると、戻ったときにスキャナが不意に開く。保存が終わるまでダイアログで覆う。
     composeTestRule.setContent {
       TansuTheme {
         HomeScreen(isSettingsComplete = true, onOpenSettings = {}, canCapture = true, capture = CaptureUiState.Saving)

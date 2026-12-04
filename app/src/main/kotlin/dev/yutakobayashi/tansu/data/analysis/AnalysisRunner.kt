@@ -77,11 +77,16 @@ class AnalysisRunner(
       }
     return withContext(NonCancellable) {
       when (result) {
-        is AnalysisClientResult.Read -> {
-          val candidates = QrOverlay.apply(result.cards.map { it.toCandidate(sourceImage) }, qrCodes, sourceImage)
-          repository.recordReadResult(sourceImage, candidates)
-          AnalysisRunResult.Read(candidates)
-        }
+        is AnalysisClientResult.Read ->
+          try {
+            val candidates = QrOverlay.apply(result.cards.map { it.toCandidate(sourceImage) }, qrCodes, sourceImage)
+            repository.recordReadResult(sourceImage, candidates)
+            AnalysisRunResult.Read(candidates)
+          } catch (e: Exception) {
+            // 結果を記録できなかった（保存領域の不足など）。`解析中` のまま残さず、解析し直せるようにする。
+            runCatching { repository.recordFailure(sourceImage) }
+            throw e
+          }
         is AnalysisClientResult.Failed -> {
           repository.recordFailure(sourceImage)
           AnalysisRunResult.Failed(result.failure)

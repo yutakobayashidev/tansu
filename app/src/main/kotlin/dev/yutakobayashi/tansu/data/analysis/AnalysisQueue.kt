@@ -23,6 +23,9 @@ sealed interface QueuedAnalysisFailure {
 
   /** フォルダの画像を読めず、取り込めなかった。 */
   data object Unavailable : QueuedAnalysisFailure
+
+  /** 想定外の例外で解析を終えられなかった。 */
+  data object Unexpected : QueuedAnalysisFailure
 }
 
 /**
@@ -36,7 +39,7 @@ interface AnalysisQueue {
   val pending: StateFlow<Set<String>>
 
   /**
-   * 画像ごとの、直近の解析が終えられなかった理由。解析し直すと消える。プロセスの間だけ持つ。
+   * 画像ごとの、直近の解析が終えられなかった理由。解析し直して読み取れると消える。プロセスの間だけ持つ。
    */
   val failures: StateFlow<Map<String, QueuedAnalysisFailure>>
 
@@ -72,6 +75,17 @@ class SequentialAnalysisQueue(
 ) : AnalysisQueue {
   private class Request(val documentUri: String, val retryFailed: Boolean)
 
+  /** 1 枚の結果。 */
+  private sealed interface Outcome {
+    /** 読み取れた。 */
+    data object Read : Outcome
+
+    /** 解析しなかった（解析済み、または送り直さない `失敗`）。覚えている理由はそのままにする。 */
+    data object Skipped : Outcome
+
+    class Failed(val failure: QueuedAnalysisFailure) : Outcome
+  }
+
   private val _pending = MutableStateFlow(emptySet<String>())
   override val pending: StateFlow<Set<String>> = _pending.asStateFlow()
 
@@ -83,19 +97,23 @@ class SequentialAnalysisQueue(
   init {
     scope.launch {
       for (request in requests) {
-        val failure =
+        val outcome =
           try {
             analyze(request)
           } catch (e: CancellationException) {
             // 列そのものが止められたのでなければ、1 枚の中断で列を止めない。
             ensureActive()
-            null
+            Outcome.Failed(QueuedAnalysisFailure.Unexpected)
           } catch (_: Exception) {
-            // 想定外の失敗でも次の画像へ進む。解析の状態は `失敗` か未取り込みのまま残り、解析し直せる。
-            null
+            // 想定外の失敗でも次の画像へ進む。解析の状態は `失敗` か未取り込みで、解析し直せる。
+            Outcome.Failed(QueuedAnalysisFailure.Unexpected)
           }
         // 理由を先に出してから列から外す。列から外れたのを見た画面が、理由を読み落とさない。
-        _failures.update { if (failure == null) it - request.documentUri else it + (request.documentUri to failure) }
+        when (outcome) {
+          Outcome.Read -> _failures.update { it - request.documentUri }
+          Outcome.Skipped -> Unit
+          is Outcome.Failed -> _failures.update { it + (request.documentUri to outcome.failure) }
+        }
         _pending.update { it - request.documentUri }
       }
     }
@@ -110,20 +128,20 @@ class SequentialAnalysisQueue(
     if (added) requests.trySend(Request(documentUri, retryFailed))
   }
 
-  private suspend fun analyze(request: Request): QueuedAnalysisFailure? {
+  private suspend fun analyze(request: Request): Outcome {
     val analysis =
       try {
         folders.import(request.documentUri)
       } catch (_: IOException) {
-        return QueuedAnalysisFailure.Unavailable
+        return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
       } catch (_: SecurityException) {
-        return QueuedAnalysisFailure.Unavailable
+        return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
       }
     when (analysis.status) {
       AnalysisStatus.NotAnalyzed -> Unit
-      AnalysisStatus.Failed -> if (!request.retryFailed) return null
+      AnalysisStatus.Failed -> if (!request.retryFailed) return Outcome.Skipped
       // 同じ内容の画像を既に解析している。送り直さず、その結果を使う。
-      else -> return null
+      else -> return Outcome.Skipped
     }
     try {
       folders.importBack(analysis.sourceImage)
@@ -132,9 +150,9 @@ class SequentialAnalysisQueue(
     } catch (_: SecurityException) {
     }
     return when (val result = runner.run(analysis.sourceImage)) {
-      is AnalysisRunResult.Read -> null
-      is AnalysisRunResult.Failed -> QueuedAnalysisFailure.Analysis(result.failure)
-      AnalysisRunResult.NotConfigured -> QueuedAnalysisFailure.NotConfigured
+      is AnalysisRunResult.Read -> Outcome.Read
+      is AnalysisRunResult.Failed -> Outcome.Failed(QueuedAnalysisFailure.Analysis(result.failure))
+      AnalysisRunResult.NotConfigured -> Outcome.Failed(QueuedAnalysisFailure.NotConfigured)
     }
   }
 }
