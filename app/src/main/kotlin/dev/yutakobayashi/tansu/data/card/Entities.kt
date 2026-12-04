@@ -93,13 +93,17 @@ internal data class CardEntity(
  * `FN` 以外の項目。複数値の `TEL` と `EMAIL` は JSON 配列で 1 列に収める。
  *
  * [fnAlt] はバージョン 4 で加えた列で、それより前に保存した行では `NULL` になる。
+ * [orgUnit]・[telCell]・[fax] はバージョン 5 で加えた列（ADR 0010）。それより前の行では `NULL` と空の配列になる。
  */
 internal data class DetailsColumns(
   @ColumnInfo(name = "fn_alt") val fnAlt: String?,
   val n: String?,
   val org: String?,
+  @ColumnInfo(name = "org_unit") val orgUnit: String?,
   val title: String?,
   val tel: List<String>,
+  @ColumnInfo(name = "tel_cell", defaultValue = "[]") val telCell: List<String>,
+  @ColumnInfo(defaultValue = "[]") val fax: List<String>,
   val email: List<String>,
   val adr: String?,
   val url: String?,

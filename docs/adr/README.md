@@ -22,5 +22,6 @@
 | [0005](0005-delete-saved-cards-in-v1.md) | Accepted | 保存済み名刺の削除を v1 に含める。最後の 1 件を消すと複製も削除し、原本は残す |
 | [0006](0006-siwc-feature-flag-via-gradle-property.md) | Accepted（既定値は 0009 で変更） | SIWC の機能フラグは `buildConfig = false` のまま Gradle property で SIWC モジュールの組み込みを切り替える |
 | [0007](0007-auth-method-provides-analysis-client.md) | Accepted | 認証方式ごとに資格情報を束ねた解析クライアントを提供する。SIWC は Responses API、BYO は Chat Completions |
-| [0008](0008-keep-alternate-script-name-as-second-fn.md) | Accepted | 別の文字で併記された氏名を `fn_alt` として残し、vCard では同じ `ALTID` の 2 つ目の `FN`、CSV では `fn_alt` 列に出す |
+| [0008](0008-keep-alternate-script-name-as-second-fn.md) | Accepted（CSV ヘッダは 0010 で置換） | 別の文字で併記された氏名を `fn_alt` として残し、vCard では同じ `ALTID` の 2 つ目の `FN`、CSV では `fn_alt` 列に出す |
 | [0009](0009-enable-siwc-by-default.md) | Accepted | SIWC を既定で有効にする（`tansu.siwc=true`）。フラグは残し、認証方式の既定は API キーのまま。ボタンはロゴなし |
+| [0010](0010-split-phone-kinds-and-org-unit.md) | Accepted | 電話番号を携帯（`TEL;TYPE=cell`）・FAX（`TEL;TYPE=work,fax`）・その他に分け、部署を `ORG` の単位として持つ。CSV に `org_unit`・`tel_cell`・`fax` 列を加える |

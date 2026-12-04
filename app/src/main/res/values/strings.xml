@@ -39,8 +39,11 @@
     <string name="property_fn_alt">別表記</string>
     <string name="property_n">姓名の構成</string>
     <string name="property_org">組織</string>
+    <string name="property_org_unit">部署</string>
     <string name="property_title">役職</string>
     <string name="property_tel">電話</string>
+    <string name="property_tel_cell">携帯</string>
+    <string name="property_fax">FAX</string>
     <string name="property_email">メール</string>
     <string name="property_adr">住所</string>
     <string name="property_url">URL</string>

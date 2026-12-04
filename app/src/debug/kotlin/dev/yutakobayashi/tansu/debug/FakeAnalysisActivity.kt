@@ -80,7 +80,21 @@ class FakeAnalysisActivity : ComponentActivity() {
     const val TAG = "TansuFakeAnalysis"
 
     fun card(fn: String?, org: String? = null, email: List<String> = emptyList(), fnAlt: String? = null) =
-      ReadCard(fn = fn, fnAlt = fnAlt, n = null, org = org, title = null, tel = emptyList(), email = email, adr = null, url = null, note = null)
+      ReadCard(
+        fn = fn,
+        fnAlt = fnAlt,
+        n = null,
+        org = org,
+        orgUnit = null,
+        title = null,
+        tel = emptyList(),
+        telCell = emptyList(),
+        fax = emptyList(),
+        email = email,
+        adr = null,
+        url = null,
+        note = null,
+      )
 
     val FIXTURES =
       mapOf(
