@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 12,
-    "identityHash": "22f1c98421022519ff9650bba7140425",
+    "version": 13,
+    "identityHash": "3123afdceadfc8281fedf05875382104",
     "entities": [
       {
         "tableName": "source_image",
@@ -87,7 +87,7 @@
       },
       {
         "tableName": "candidate",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`source_image` TEXT NOT NULL, `position` INTEGER NOT NULL, `fn` TEXT, `qr_values` TEXT NOT NULL DEFAULT '[]', `fn_alt` TEXT, `n` TEXT, `org` TEXT, `org_alt` TEXT, `org_unit` TEXT, `title` TEXT, `tel` TEXT NOT NULL, `tel_cell` TEXT NOT NULL DEFAULT '[]', `fax` TEXT NOT NULL DEFAULT '[]', `email` TEXT NOT NULL, `adr` TEXT, `url` TEXT, `urls` TEXT NOT NULL DEFAULT '[]', `social` TEXT NOT NULL DEFAULT '[]', `note` TEXT, PRIMARY KEY(`source_image`, `position`), FOREIGN KEY(`source_image`) REFERENCES `analysis`(`source_image`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`source_image` TEXT NOT NULL, `position` INTEGER NOT NULL, `fn` TEXT, `qr_values` TEXT NOT NULL DEFAULT '[]', `fn_alt` TEXT, `n` TEXT, `org` TEXT, `org_alt` TEXT, `org_unit` TEXT, `title` TEXT, `tel` TEXT NOT NULL, `tel_cell` TEXT NOT NULL DEFAULT '[]', `fax` TEXT NOT NULL DEFAULT '[]', `email` TEXT NOT NULL, `adr` TEXT, `urls` TEXT NOT NULL DEFAULT '[]', `social` TEXT NOT NULL DEFAULT '[]', `note` TEXT, PRIMARY KEY(`source_image`, `position`), FOREIGN KEY(`source_image`) REFERENCES `analysis`(`source_image`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "sourceImage",
@@ -175,11 +175,6 @@
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "details.legacyUrl",
-            "columnName": "url",
-            "affinity": "TEXT"
-          },
-          {
             "fieldPath": "details.urls",
             "columnName": "urls",
             "affinity": "TEXT",
@@ -222,7 +217,7 @@
       },
       {
         "tableName": "card",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uid` TEXT NOT NULL, `source_image` TEXT NOT NULL, `fn` TEXT NOT NULL, `fn_alt` TEXT, `n` TEXT, `org` TEXT, `org_alt` TEXT, `org_unit` TEXT, `title` TEXT, `tel` TEXT NOT NULL, `tel_cell` TEXT NOT NULL DEFAULT '[]', `fax` TEXT NOT NULL DEFAULT '[]', `email` TEXT NOT NULL, `adr` TEXT, `url` TEXT, `urls` TEXT NOT NULL DEFAULT '[]', `social` TEXT NOT NULL DEFAULT '[]', `note` TEXT, `model` TEXT, `prompt_version` TEXT, `analyzed_at` INTEGER, PRIMARY KEY(`uid`), FOREIGN KEY(`source_image`) REFERENCES `source_image`(`content_hash`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`uid` TEXT NOT NULL, `source_image` TEXT NOT NULL, `fn` TEXT NOT NULL, `fn_alt` TEXT, `n` TEXT, `org` TEXT, `org_alt` TEXT, `org_unit` TEXT, `title` TEXT, `tel` TEXT NOT NULL, `tel_cell` TEXT NOT NULL DEFAULT '[]', `fax` TEXT NOT NULL DEFAULT '[]', `email` TEXT NOT NULL, `adr` TEXT, `urls` TEXT NOT NULL DEFAULT '[]', `social` TEXT NOT NULL DEFAULT '[]', `note` TEXT, `model` TEXT, `prompt_version` TEXT, `analyzed_at` INTEGER, PRIMARY KEY(`uid`), FOREIGN KEY(`source_image`) REFERENCES `source_image`(`content_hash`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
         "fields": [
           {
             "fieldPath": "uid",
@@ -301,11 +296,6 @@
           {
             "fieldPath": "details.adr",
             "columnName": "adr",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "details.legacyUrl",
-            "columnName": "url",
             "affinity": "TEXT"
           },
           {
@@ -561,7 +551,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '22f1c98421022519ff9650bba7140425')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3123afdceadfc8281fedf05875382104')"
     ]
   }
 }
