@@ -15,4 +15,10 @@ internal class Converters {
 
   @TypeConverter
   fun toSocialProfiles(json: String): List<StoredSocialProfile> = Json.decodeFromString(json)
+
+  @TypeConverter
+  fun fromQrValues(values: List<StoredQrValue>): String = Json.encodeToString(values)
+
+  @TypeConverter
+  fun toQrValues(json: String): List<StoredQrValue> = Json.decodeFromString(json)
 }

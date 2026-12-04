@@ -56,7 +56,9 @@ class AnalysisRunner(
     val client = clientProvider.analysisClient() ?: return AnalysisRunResult.NotConfigured
     val image = checkNotNull(repository.sourceImage(sourceImage)) { "Source image $sourceImage is missing" }
     val sides = listOfNotNull(image, repository.backImage(sourceImage))
-    repository.startAnalysis(sourceImage)
+    // 状態の書き込みは取り消さない。`解析中` にした直後や結果を記録する直前に取り消されても、
+    // `解析中` のまま残さない（残ると、プロセスを始め直すまで解析し直せない）。
+    withContext(NonCancellable) { repository.startAnalysis(sourceImage) }
     var qrCodes = emptyList<QrCode>()
     val result =
       try {
@@ -73,15 +75,17 @@ class AnalysisRunner(
         withContext(NonCancellable) { repository.recordFailure(sourceImage) }
         throw e
       }
-    return when (result) {
-      is AnalysisClientResult.Read -> {
-        val candidates = QrOverlay.apply(result.cards.map { it.toCandidate(sourceImage) }, qrCodes, sourceImage)
-        repository.recordReadResult(sourceImage, candidates)
-        AnalysisRunResult.Read(candidates)
-      }
-      is AnalysisClientResult.Failed -> {
-        repository.recordFailure(sourceImage)
-        AnalysisRunResult.Failed(result.failure)
+    return withContext(NonCancellable) {
+      when (result) {
+        is AnalysisClientResult.Read -> {
+          val candidates = QrOverlay.apply(result.cards.map { it.toCandidate(sourceImage) }, qrCodes, sourceImage)
+          repository.recordReadResult(sourceImage, candidates)
+          AnalysisRunResult.Read(candidates)
+        }
+        is AnalysisClientResult.Failed -> {
+          repository.recordFailure(sourceImage)
+          AnalysisRunResult.Failed(result.failure)
+        }
       }
     }
   }

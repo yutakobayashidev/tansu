@@ -5,8 +5,8 @@ package dev.yutakobayashi.tansu.domain
  *
  * 解析が `FN` を読み取れなかった場合も候補として保持するが、その候補は確定できない。
  *
- * @property qrValues 名刺の QR コードから読んだ値（ADR 0013）。レビュー画面で印を出すためだけに使い、
- *   保存しない。保存した候補を読み直すと空になる。
+ * @property qrValues 名刺の QR コードから読んだ値（ADR 0013）。レビュー画面で印を出すために使う。
+ *   候補と一緒に保存する。確定した名刺には残さない。
  */
 data class Candidate(
   val sourceImage: ContentHash,

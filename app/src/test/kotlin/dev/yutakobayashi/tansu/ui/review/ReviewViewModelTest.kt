@@ -1,10 +1,12 @@
 package dev.yutakobayashi.tansu.ui.review
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
+import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.SequentialAnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
@@ -94,19 +96,61 @@ class ReviewViewModelTest {
     context.deleteDatabase(DATABASE)
     imageDirectory.deleteRecursively()
     Dispatchers.resetMain()
+    queueScope.cancel()
   }
+
+  /** 解析の列を動かすスコープ。アプリではプロセスと同じ寿命で、画面を離れても解析が続く。 */
+  private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private fun runner() =
     AnalysisRunner(cards, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
 
-  private fun viewModel(queue: AnalysisQueue = AnalysisQueue.None): ReviewViewModel =
-    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, runner(), queue)
+  private fun queue() = SequentialAnalysisQueue(folders, runner(), queueScope)
+
+  private fun viewModel(queue: AnalysisQueue = queue()): ReviewViewModel =
+    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue)
+
+  @Test
+  fun queueKeepsTheFailureReasonAndMovesOnToTheNextImage() = runBlocking {
+    // ADR 0015: 列で失敗した名刺を開くと、失敗の理由が出る。1 枚の失敗で列は止まらない。
+    access.documents += FakeDocument.of(TREE, OTHER_NAME, 2, OTHER_IMAGE)
+    val queue = queue()
+    api.enqueueStatus(429)
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    queue.enqueue(DOCUMENT)
+    queue.enqueue(OTHER_DOCUMENT)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+
+    assertEquals(2, api.requestCount)
+    assertEquals(setOf(DOCUMENT), queue.failures.value.keys)
+    val opened = viewModel(queue).await { it !is ReviewUiState.Loading && it !is ReviewUiState.Analyzing }
+    assertTrue(opened.toString(), opened is ReviewUiState.NotAnalyzed && opened.failure is Failure.Analysis)
+    // 連続撮影の列は、失敗した解析を黙って送り直さない。
+    queue.enqueue(DOCUMENT)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+    assertEquals(2, api.requestCount)
+  }
+
+  @Test
+  fun leavingTheScreenDoesNotCancelTheAnalysis() = runBlocking {
+    // 解析は列が実行するので、画面を離れても要求は取り消されず、結果は確認待ちに残る。
+    val queue = queue()
+    val viewModel = viewModel(queue).also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    viewModel.analyze()
+    viewModel.viewModelScope.cancel()
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+
+    assertEquals(1, api.requestCount)
+    assertTrue(cards.analysis(HASH)!!.status is AnalysisStatus.AwaitingReview)
+  }
 
   @Test
   fun queueAnalyzesOnceAndLeavesTheResultForReview() = runBlocking {
     // ADR 0015: 連続撮影の列は、同じ画像を 2 回入れても 1 回だけ送り、結果を確認待ちに残す。
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    val queue = SequentialAnalysisQueue(folders, runner(), scope)
+    val queue = queue()
     api.enqueue(AnalysisFixture.JapaneseSingle)
 
     queue.enqueue(DOCUMENT)
@@ -116,7 +160,6 @@ class ReviewViewModelTest {
     assertEquals(1, api.requestCount)
     assertTrue(cards.analysis(HASH)!!.status is AnalysisStatus.AwaitingReview)
     assertTrue(cards.cards(HASH).isEmpty())
-    scope.cancel()
   }
 
   @Test
@@ -124,8 +167,9 @@ class ReviewViewModelTest {
     val queue =
       object : AnalysisQueue {
         override val pending = MutableStateFlow(setOf(DOCUMENT))
+        override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-        override fun enqueue(documentUri: String) = Unit
+        override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
       }
     val viewModel = viewModel(queue)
     assertEquals(ReviewUiState.Analyzing, viewModel.await { it !is ReviewUiState.Loading })
@@ -323,7 +367,10 @@ class ReviewViewModelTest {
     const val TREE = "content://provider/tree/cards"
     const val NAME = "card.png"
     const val DOCUMENT = "$TREE/document/$NAME"
+    const val OTHER_NAME = "other.png"
+    const val OTHER_DOCUMENT = "$TREE/document/$OTHER_NAME"
     val IMAGE = pngBytes(40, 25)
+    val OTHER_IMAGE = pngBytes(41, 25)
     val HASH =
       ContentHash(MessageDigest.getInstance("SHA-256").digest(IMAGE).joinToString("") { "%02x".format(it) })
   }

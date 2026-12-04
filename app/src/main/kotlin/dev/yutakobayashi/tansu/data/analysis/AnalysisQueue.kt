@@ -6,87 +6,135 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** 列が解析を終えられなかった理由。 */
+sealed interface QueuedAnalysisFailure {
+  /** 解析クライアントが失敗を返した。 */
+  data class Analysis(val reason: AnalysisFailure) : QueuedAnalysisFailure
+
+  /** 解析に使える認証方式が無かった。 */
+  data object NotConfigured : QueuedAnalysisFailure
+
+  /** フォルダの画像を読めず、取り込めなかった。 */
+  data object Unavailable : QueuedAnalysisFailure
+}
+
 /**
- * 撮影した名刺を、画面とは別に順番に解析する（ADR 0015）。
+ * フォルダの画像を、画面とは別に 1 枚ずつ解析する列。
  *
- * 連続撮影では、解析の完了を待たずに次の名刺を撮る。解析は 1 枚ずつ行い、終わった名刺は `確認待ち` になる。
- * 候補の確認と保存は、利用者があとで画像を開いて行う。確認せずに保存することはない。
+ * 解析はここだけで行う。レビュー画面の解析ボタンも、連続撮影（ADR 0015）も、この列に入れて結果を待つ。
+ * 画面を離れても解析は続き、終わった名刺は `確認待ち` になる。候補の確認と保存は、利用者が画像を開いて行う。
  */
 interface AnalysisQueue {
   /** 待っているか解析中の画像の document URI。 */
   val pending: StateFlow<Set<String>>
 
-  /** [documentUri] の画像を取り込んで解析する。同じ画像が待っていれば加えない。 */
-  fun enqueue(documentUri: String)
+  /**
+   * 画像ごとの、直近の解析が終えられなかった理由。解析し直すと消える。プロセスの間だけ持つ。
+   */
+  val failures: StateFlow<Map<String, QueuedAnalysisFailure>>
 
-  /** 何もしない。テストや、撮影の無い画面で使う。 */
+  /**
+   * [documentUri] の画像を取り込んで解析する。同じ画像が待っていれば加えない。
+   *
+   * @param retryFailed `失敗` の解析をやり直すか。利用者が解析ボタンを押したときだけ `true` にする。
+   *   連続撮影では `false` にし、失敗した解析を黙って送り直さない。
+   */
+  fun enqueue(documentUri: String, retryFailed: Boolean = false)
+
+  /** 何もしない。解析を使わない画面のテストに使う。 */
   object None : AnalysisQueue {
     override val pending: StateFlow<Set<String>> = MutableStateFlow(emptySet<String>()).asStateFlow()
+    override val failures: StateFlow<Map<String, QueuedAnalysisFailure>> =
+      MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>()).asStateFlow()
 
-    override fun enqueue(documentUri: String) = Unit
+    override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
   }
 }
 
 /**
  * [scope] の中で 1 枚ずつ解析する [AnalysisQueue]。
  *
- * 1 枚の解析は、レビュー画面の解析ボタンと同じ手順（取り込み → 裏の取り込み → 解析）で、HTTP 要求は 1 回である。
- * 取り込みか解析に失敗しても次の画像へ進む。失敗した画像は `失敗` か未取り込みのまま残り、
- * 利用者がレビュー画面から解析し直せる。
+ * 1 枚の解析は「取り込み → 裏の取り込み → 解析」で、HTTP 要求は 1 回である（ADR 0003・0014）。
+ * 同じ内容の画像を既に解析していれば送り直さない。1 枚ずつ進めるので、同じ名刺画像の解析が重なることはない。
+ * 取り込みか解析に失敗しても次の画像へ進み、理由を [failures] に残す。
  */
 class SequentialAnalysisQueue(
   private val folders: FolderRepository,
   private val runner: AnalysisRunner,
   scope: CoroutineScope,
 ) : AnalysisQueue {
+  private class Request(val documentUri: String, val retryFailed: Boolean)
+
   private val _pending = MutableStateFlow(emptySet<String>())
   override val pending: StateFlow<Set<String>> = _pending.asStateFlow()
 
-  private val requests = Channel<String>(Channel.UNLIMITED)
+  private val _failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
+  override val failures: StateFlow<Map<String, QueuedAnalysisFailure>> = _failures.asStateFlow()
+
+  private val requests = Channel<Request>(Channel.UNLIMITED)
 
   init {
     scope.launch {
-      for (documentUri in requests) {
-        try {
-          analyze(documentUri)
-        } finally {
-          _pending.update { it - documentUri }
-        }
+      for (request in requests) {
+        val failure =
+          try {
+            analyze(request)
+          } catch (e: CancellationException) {
+            // 列そのものが止められたのでなければ、1 枚の中断で列を止めない。
+            ensureActive()
+            null
+          } catch (_: Exception) {
+            // 想定外の失敗でも次の画像へ進む。解析の状態は `失敗` か未取り込みのまま残り、解析し直せる。
+            null
+          }
+        // 理由を先に出してから列から外す。列から外れたのを見た画面が、理由を読み落とさない。
+        _failures.update { if (failure == null) it - request.documentUri else it + (request.documentUri to failure) }
+        _pending.update { it - request.documentUri }
       }
     }
   }
 
-  override fun enqueue(documentUri: String) {
+  override fun enqueue(documentUri: String, retryFailed: Boolean) {
     var added = false
     _pending.update { current ->
       added = documentUri !in current
       current + documentUri
     }
-    if (added) requests.trySend(documentUri)
+    if (added) requests.trySend(Request(documentUri, retryFailed))
   }
 
-  private suspend fun analyze(documentUri: String) {
-    try {
-      val analysis = folders.import(documentUri)
-      // 解析を始めていない画像だけを送る。同じ内容の画像を既に解析していれば送り直さない。
-      if (analysis.status != AnalysisStatus.NotAnalyzed) return
+  private suspend fun analyze(request: Request): QueuedAnalysisFailure? {
+    val analysis =
       try {
-        folders.importBack(analysis.sourceImage)
+        folders.import(request.documentUri)
       } catch (_: IOException) {
-        // 裏を読めなければ表だけを解析する（レビュー画面と同じ）。
+        return QueuedAnalysisFailure.Unavailable
       } catch (_: SecurityException) {
+        return QueuedAnalysisFailure.Unavailable
       }
-      runner.run(analysis.sourceImage)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
-      // 取り込めない・解析が想定外に失敗した。次の画像へ進む。
+    when (analysis.status) {
+      AnalysisStatus.NotAnalyzed -> Unit
+      AnalysisStatus.Failed -> if (!request.retryFailed) return null
+      // 同じ内容の画像を既に解析している。送り直さず、その結果を使う。
+      else -> return null
+    }
+    try {
+      folders.importBack(analysis.sourceImage)
+    } catch (_: IOException) {
+      // 裏を読めなければ表だけを解析する。表は読めているので、解析そのものは止めない。
+    } catch (_: SecurityException) {
+    }
+    return when (val result = runner.run(analysis.sourceImage)) {
+      is AnalysisRunResult.Read -> null
+      is AnalysisRunResult.Failed -> QueuedAnalysisFailure.Analysis(result.failure)
+      AnalysisRunResult.NotConfigured -> QueuedAnalysisFailure.NotConfigured
     }
   }
 }

@@ -15,6 +15,9 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -221,19 +224,26 @@ class FolderRepository(
   private suspend fun contentHashes(images: List<FolderImage>): Map<String, ContentHash> {
     val cached = hashes.all().associateBy { it.documentUri }
     val fresh = mutableListOf<FolderImageHashEntity>()
-    val result = buildMap {
-      for (image in images) {
-        val entry = cached[image.uri]
-        if (entry != null && entry.lastModified == image.lastModified && entry.size == image.size) {
-          put(image.uri, ContentHash(entry.contentHash))
-          continue
+    val result =
+      try {
+        buildMap {
+          for (image in images) {
+            // 画像を読むたびに取り消しを確かめる。取り消されたのに、残りの画像を読み続けない。
+            currentCoroutineContext().ensureActive()
+            val entry = cached[image.uri]
+            if (entry != null && entry.lastModified == image.lastModified && entry.size == image.size) {
+              put(image.uri, ContentHash(entry.contentHash))
+              continue
+            }
+            val hash = readHash(image.uri) ?: continue
+            put(image.uri, hash)
+            fresh += FolderImageHashEntity(image.uri, image.lastModified, image.size, hash.value)
+          }
         }
-        val hash = readHash(image.uri) ?: continue
-        put(image.uri, hash)
-        fresh += FolderImageHashEntity(image.uri, image.lastModified, image.size, hash.value)
+      } finally {
+        // 取り消されても、求め終えたハッシュは覚える。次の列挙で同じ画像を読み直さない。
+        if (fresh.isNotEmpty()) withContext(NonCancellable) { hashes.upsert(fresh) }
       }
-    }
-    if (fresh.isNotEmpty()) hashes.upsert(fresh)
     val present = images.mapTo(HashSet()) { it.uri }
     cached.keys.filterNot { it in present }.chunked(QUERY_CHUNK).forEach { hashes.delete(it) }
     return result

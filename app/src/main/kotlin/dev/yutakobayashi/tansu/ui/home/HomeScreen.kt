@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -51,12 +51,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +95,7 @@ fun HomeScreen(
   val folder by viewModel.folder.collectAsStateWithLifecycle()
   val selectedFolder by viewModel.selectedFolder.collectAsStateWithLifecycle()
   val canCapture by viewModel.canCapture.collectAsStateWithLifecycle()
+  val analyzingCount by viewModel.analyzingCount.collectAsStateWithLifecycle()
   val capture by viewModel.capture.collectAsStateWithLifecycle()
   val pickFolder =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -149,6 +152,7 @@ fun HomeScreen(
     onCapture = viewModel::onCaptureRequested,
     onRepickFolderForCapture = viewModel::onRepickFolderForCapture,
     onDismissCapture = viewModel::onCaptureHandled,
+    analyzingCount = analyzingCount,
     modifier = modifier,
   )
 }
@@ -170,6 +174,7 @@ internal fun HomeScreen(
   onCapture: () -> Unit = {},
   onRepickFolderForCapture: () -> Unit = {},
   onDismissCapture: () -> Unit = {},
+  analyzingCount: Int = 0,
 ) {
   CaptureDialog(capture, onRepickFolder = onRepickFolderForCapture, onDismiss = onDismissCapture)
   Scaffold(
@@ -211,6 +216,13 @@ internal fun HomeScreen(
       if (!isSettingsComplete) {
         SettingsRequiredNotice(onOpenSettings = onOpenSettings)
       }
+      if (analyzingCount > 0) {
+        Text(
+          pluralStringResource(R.plurals.home_analyzing, analyzingCount, analyzingCount),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag(HomeTestTags.ANALYZING_NOTICE),
+        )
+      }
       FolderSection(
         folder = folder,
         onPickFolder = onPickFolder,
@@ -240,6 +252,7 @@ private fun CaptureDialog(capture: CaptureUiState, onRepickFolder: () -> Unit, o
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.capture_cancel)) } },
       )
     CaptureUiState.ScannerUnavailable,
+    CaptureUiState.ScanFailed,
     CaptureUiState.Failed ->
       AlertDialog(
         onDismissRequest = onDismiss,
@@ -247,13 +260,36 @@ private fun CaptureDialog(capture: CaptureUiState, onRepickFolder: () -> Unit, o
         text = {
           Text(
             stringResource(
-              if (capture == CaptureUiState.ScannerUnavailable) R.string.capture_scanner_unavailable
-              else R.string.capture_failed
+              when (capture) {
+                CaptureUiState.ScannerUnavailable -> R.string.capture_scanner_unavailable
+                CaptureUiState.ScanFailed -> R.string.capture_scan_failed
+                else -> R.string.capture_failed
+              }
             )
           )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.capture_ok)) } },
       )
+    // 保存先の確認・スキャナの起動・保存の間は、ほかの操作を受け付けない。途中で別の画面へ移ると、
+    // 戻ったときにスキャナや解析画面が不意に開くため。保存中以外は「戻る」でやめられる。
+    CaptureUiState.Waiting,
+    CaptureUiState.Scan,
+    CaptureUiState.PickFolder,
+    CaptureUiState.Saving ->
+      Dialog(onDismissRequest = { if (capture != CaptureUiState.Saving) onDismiss() }) {
+        Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.testTag(HomeTestTags.CAPTURE_BUSY)) {
+          Row(
+            Modifier.padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            Text(
+              stringResource(if (capture == CaptureUiState.Saving) R.string.capture_saving else R.string.capture_preparing)
+            )
+          }
+        }
+      }
     else -> Unit
   }
 }
@@ -468,6 +504,8 @@ object HomeTestTags {
   const val CAPTURE = "home_capture"
   const val CAPTURE_WRITE_NOT_PERMITTED = "home_capture_write_not_permitted"
   const val CAPTURE_REPICK = "home_capture_repick"
+  const val CAPTURE_BUSY = "home_capture_busy"
+  const val ANALYZING_NOTICE = "home_analyzing_notice"
   const val CAPTURE_FAILED = "home_capture_failed"
   const val TWO_SIDED_BADGE = "home_two_sided_badge"
 

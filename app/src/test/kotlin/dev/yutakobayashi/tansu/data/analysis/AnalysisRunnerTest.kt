@@ -218,10 +218,9 @@ class AnalysisRunnerTest {
     assertEquals(listOf("090-0000-0000"), candidate.details.tel.map { it.value })
     assertEquals(listOf("hanako@example.com"), candidate.details.email.map { it.value })
     assertTrue(candidate.isFromQr(CardField.Email, candidate.details.email.single()))
-    // 保存するのは重ねた後の値。QR の印はレビューの間だけ使い、保存しない。
+    // 重ねた後の値と一緒に、QR の印も保存する。確認待ちの候補を開き直しても印が出る（ADR 0013）。
     val stored = (repository.analysis(hash)!!.status as AnalysisStatus.AwaitingReview).candidates.single()
-    assertEquals(candidate.details, stored.details)
-    assertEquals(emptySet<Any>(), stored.qrValues)
+    assertEquals(candidate, stored)
   }
 
   @Test
