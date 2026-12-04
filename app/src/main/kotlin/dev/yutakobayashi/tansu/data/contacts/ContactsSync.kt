@@ -38,8 +38,13 @@ sealed interface ContactsSyncStatus {
   /** 選んだアドレス帳が無くなった（同期アプリを消した、アドレス帳の同期をやめたなど）。 */
   data object AddressBookMissing : ContactsSyncStatus
 
-  /** 同期した。件数は、名刺ごとの状態の内訳。 */
-  data class Done(val synced: Int, val edited: Int, val removed: Int) : ContactsSyncStatus
+  /**
+   * 同期した。件数は、名刺ごとの状態の内訳。
+   *
+   * @property editedNames 連絡先の側で編集されていて、上書きしていない名刺の氏名。どれを上書きするかを利用者が判断できるように出す。
+   */
+  data class Done(val synced: Int, val edited: Int, val removed: Int, val editedNames: List<String> = emptyList()) :
+    ContactsSyncStatus
 
   /** 想定外の失敗で、途中で止まった。 */
   data object Failed : ContactsSyncStatus
@@ -52,7 +57,12 @@ data class ContactSyncRecord(val uid: String, val fingerprint: String, val state
 interface ContactSyncStore {
   fun addressBook(): AddressBook?
 
-  /** 同期先を変える。変えたら、覚えている記録はすべて消す。`null` なら同期をやめる。 */
+  /**
+   * 同期先を変える。`null` なら同期をやめる。
+   *
+   * 別のアドレス帳に変えたら、覚えている記録はすべて消す。同期をやめてから同じアドレス帳を選び直したときは、
+   * 記録を残す。連絡先の側で削除された名刺を、選び直しただけで作り直さないためである。
+   */
   fun setAddressBook(book: AddressBook?)
 
   suspend fun records(): List<ContactSyncRecord>
@@ -70,7 +80,7 @@ interface ContactSyncStore {
  * - 連絡先に無い名刺は、作る
  * - tansu の側で内容が変わった名刺は、連絡先が tansu の書いた内容のままなら更新する
  * - 連絡先の側で編集された名刺は、上書きしない。削除された名刺は、作り直さない
- * - tansu で削除した名刺は、連絡先からも削除する
+ * - tansu で削除した名刺は、連絡先が tansu の書いた内容のままなら、連絡先からも削除する
  */
 class ContactsSync(
   private val cards: CardRepository,
@@ -157,13 +167,13 @@ class ContactsSync(
             }
           // 連絡先にあるが、記録が無い（アプリを入れ直した、同期先から戻ってきた）。同じ内容なら、そのまま引き継ぐ。
           record == null ->
-            if (existing.data.fingerprint == data.fingerprint) ContactSyncState.Synced else edited(book, data, card, overwriteEdited)
+            if (existing.data.fingerprint == data.fingerprint) ContactSyncState.Synced else edited(book, data, overwriteEdited)
           // 連絡先が、tansu の最後に書いた内容と違う。連絡先の側で編集されている。
           existing.data.fingerprint != record.fingerprint && existing.data.fingerprint != data.fingerprint ->
-            edited(book, data, card, overwriteEdited)
+            edited(book, data, overwriteEdited)
           // tansu の側で内容が変わった（解析し直して置き換えた）。
           existing.data.fingerprint != data.fingerprint -> {
-            contacts.update(book, data, photo(card))
+            contacts.update(book, data)
             ContactSyncState.Synced
           }
           else -> ContactSyncState.Synced
@@ -173,23 +183,29 @@ class ContactsSync(
       if (updated != record) store.put(updated)
       records[data.uid] = updated
     }
-    // tansu で削除した名刺は、連絡先からも削除する。
+    // tansu で削除した名刺（解析し直して別の `UID` に置き換わった名刺を含む）は、連絡先からも削除する。
+    // ただし、連絡先が tansu の書いた内容のままのときに限る。連絡先の側で編集されていれば、連絡先は残し、
+    // 記録だけを消して tansu の管理から外す。利用者が手を入れた連絡先を、黙って消さない。
     val savedUids = saved.mapTo(HashSet()) { it.card.uid.toString() }
     for (uid in records.keys.filterNot { it in savedUids }) {
-      contacts.delete(book, uid)
+      val record = records.getValue(uid)
+      val existing = contacts.find(book, uid)
+      if (existing != null && !existing.isDeleted && existing.data.fingerprint == record.fingerprint) contacts.delete(book, uid)
       store.remove(uid)
       records.remove(uid)
     }
+    val editedUids = records.values.filter { it.state == ContactSyncState.EditedInContacts }.mapTo(HashSet()) { it.uid }
     return ContactsSyncStatus.Done(
       synced = records.values.count { it.state == ContactSyncState.Synced },
-      edited = records.values.count { it.state == ContactSyncState.EditedInContacts },
+      edited = editedUids.size,
       removed = records.values.count { it.state == ContactSyncState.RemovedFromContacts },
+      editedNames = saved.filter { it.card.uid.toString() in editedUids }.map { it.card.fn.value },
     )
   }
 
-  private suspend fun edited(book: AddressBook, data: ContactData, card: SavedCard, overwrite: Boolean): ContactSyncState {
+  private fun edited(book: AddressBook, data: ContactData, overwrite: Boolean): ContactSyncState {
     if (!overwrite) return ContactSyncState.EditedInContacts
-    contacts.update(book, data, photo(card))
+    contacts.update(book, data)
     return ContactSyncState.Synced
   }
 }

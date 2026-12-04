@@ -57,11 +57,21 @@ class ContactsSyncViewModel(private val sync: ContactsSync) : ViewModel() {
   private val _choice = MutableStateFlow<AddressBookChoice>(AddressBookChoice.Hidden)
   val choice: StateFlow<AddressBookChoice> = _choice.asStateFlow()
 
+  private val _isPermissionDenied = MutableStateFlow(false)
+
+  /** 連絡先の権限を断られた。端末の設定で許可するよう案内する。 */
+  val isPermissionDenied: StateFlow<Boolean> = _isPermissionDenied.asStateFlow()
+
   private val _isWorking = MutableStateFlow(false)
   val isWorking: StateFlow<Boolean> = _isWorking.asStateFlow()
 
   /** 連絡先の権限をもらえた。選べるアドレス帳を出す。 */
+  fun onPermissionDenied() {
+    _isPermissionDenied.value = true
+  }
+
   fun onPermissionGranted() {
+    _isPermissionDenied.value = false
     viewModelScope.launch {
       val books = sync.addressBooks()
       _choice.value = if (books.isEmpty()) AddressBookChoice.NoneAvailable else AddressBookChoice.Choose(books)
@@ -107,13 +117,15 @@ fun ContactsSyncSettings(modifier: Modifier = Modifier) {
   val isWorking by viewModel.isWorking.collectAsStateWithLifecycle()
   val requestPermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-      if (granted.values.all { it }) viewModel.onPermissionGranted()
+      if (granted.values.all { it }) viewModel.onPermissionGranted() else viewModel.onPermissionDenied()
     }
+  val isPermissionDenied by viewModel.isPermissionDenied.collectAsStateWithLifecycle()
   ContactsSyncSettings(
     addressBook = addressBook,
     status = status,
     choice = choice,
     isWorking = isWorking,
+    isPermissionDenied = isPermissionDenied,
     // 権限を持っていれば、求める画面は出ずにそのまま結果が返る。
     onChoose = { requestPermission.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) },
     onSelect = viewModel::select,
@@ -136,10 +148,19 @@ internal fun ContactsSyncSettings(
   onSyncNow: () -> Unit,
   onOverwriteEdited: () -> Unit,
   modifier: Modifier = Modifier,
+  isPermissionDenied: Boolean = false,
 ) {
   Column(modifier.testTag(ContactsSyncTestTags.SECTION), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(stringResource(R.string.contacts_sync_title), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.contacts_sync_body), style = MaterialTheme.typography.bodyMedium)
+    if (isPermissionDenied) {
+      Text(
+        stringResource(R.string.contacts_sync_permission_denied),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag(ContactsSyncTestTags.PERMISSION_DENIED),
+      )
+    }
     if (addressBook == null) {
       OutlinedButton(onClick = onChoose, enabled = !isWorking, modifier = Modifier.testTag(ContactsSyncTestTags.CHOOSE)) {
         Text(stringResource(R.string.contacts_sync_choose))
@@ -216,7 +237,12 @@ private fun statusMessage(status: ContactsSyncStatus): String? =
     is ContactsSyncStatus.Done ->
       listOfNotNull(
           pluralStringResource(R.plurals.contacts_sync_synced, status.synced, status.synced),
-          if (status.edited > 0) pluralStringResource(R.plurals.contacts_sync_edited, status.edited, status.edited) else null,
+          if (status.edited > 0) {
+            pluralStringResource(R.plurals.contacts_sync_edited, status.edited, status.edited) +
+              status.editedNames.joinToString(separator = "") { "\n・$it" }
+          } else {
+            null
+          },
           if (status.removed > 0) pluralStringResource(R.plurals.contacts_sync_removed, status.removed, status.removed) else null,
         )
         .joinToString("\n")
@@ -231,6 +257,7 @@ object ContactsSyncTestTags {
   const val STOP = "contacts_sync_stop"
   const val OVERWRITE = "contacts_sync_overwrite"
   const val NONE_AVAILABLE = "contacts_sync_none_available"
+  const val PERMISSION_DENIED = "contacts_sync_permission_denied"
 
   fun book(name: String) = "contacts_sync_book_$name"
 }

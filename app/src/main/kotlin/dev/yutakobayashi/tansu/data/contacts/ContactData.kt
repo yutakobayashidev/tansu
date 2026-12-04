@@ -48,8 +48,13 @@ data class ContactData(val uid: String, val rows: List<ContactRow>) {
    * 種類と値だけを比べ、並び順と空白の違いは無視する。同期アプリやサーバーがデータ行を入れ直しても、
    * 中身が同じなら同じ要約になるようにする。写真と、氏名の姓・名の内訳は含めない。
    */
-  val fingerprint: String
-    get() {
+  val fingerprint: String get() = fingerprintOf(rows)
+
+  companion object {
+    private fun String.normalized(): String = trim().replace(Regex("\\s+"), " ")
+
+    /** [rows] の要約。[ContactData.fingerprint] と同じ比べ方で、一部の行だけを比べるのにも使う。 */
+    fun fingerprintOf(rows: List<ContactRow>): String {
       val lines =
         rows.map { row ->
           // 氏名は表示名だけを比べる。連絡先は、姓と名を表示名から自動で分けたり、表示名を組み立て直したりするため、
@@ -60,9 +65,6 @@ data class ContactData(val uid: String, val rows: List<ContactRow>) {
       val text = lines.sorted().joinToString("\u0000")
       return MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
-
-  companion object {
-    private fun String.normalized(): String = trim().replace(Regex("\\s+"), " ")
 
     /** [card] を連絡先の内容にする。 */
     fun of(card: Card): ContactData {

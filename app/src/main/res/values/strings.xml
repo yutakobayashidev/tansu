@@ -60,9 +60,10 @@
     <string name="contacts_sync_target">同期先: %1$s</string>
     <string name="contacts_sync_now">今すぐ同期</string>
     <string name="contacts_sync_stop">同期をやめる</string>
-    <string name="contacts_sync_overwrite">編集された連絡先も、tansu の内容で上書きする</string>
+    <string name="contacts_sync_overwrite">上の連絡先を、tansu の内容で上書きする</string>
     <string name="contacts_sync_permission_required">連絡先を読み書きする権限がありません。同期先を選び直して、権限を許可してください。</string>
     <string name="contacts_sync_book_missing">選んだアドレス帳が見つかりません。DAVx⁵ でアドレス帳の同期が有効か確かめて、同期先を選び直してください。</string>
+    <string name="contacts_sync_permission_denied">連絡先の権限が許可されていません。端末の設定で、tansu に連絡先の権限を許可してから、もう一度お試しください。</string>
     <string name="contacts_sync_failed">連絡先に書き込めませんでした。もう一度お試しください。</string>
     <string name="contacts_sync_none_title">同期先がありません</string>
     <string name="contacts_sync_none_body">DAVx⁵ をインストールし、CardDAV のアカウントを追加して、アドレス帳の同期を有効にしてください。そのあと、もう一度お試しください。</string>

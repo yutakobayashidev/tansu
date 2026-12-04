@@ -5,8 +5,9 @@ class FakeContactsAccess : ContactsAccess {
   var permitted = true
   val books = mutableListOf(BOOK)
 
-  /** アドレス帳ごとの、`UID` と連絡先。 */
+  /** [BOOK] にある連絡先。`UID` で引く。ほかのアドレス帳の連絡先は [others] に入る。 */
   val contacts = mutableMapOf<String, ExistingContact>()
+  val others = mutableMapOf<Pair<AddressBook, String>, ExistingContact>()
   val photos = mutableMapOf<String, ByteArray?>()
   var inserts = 0
   var updates = 0
@@ -20,26 +21,28 @@ class FakeContactsAccess : ContactsAccess {
 
   override fun addressBooks(): List<AddressBook> = books.toList().also { check() }
 
-  override fun find(book: AddressBook, uid: String): ExistingContact? = contacts[uid].also { check() }
+  override fun find(book: AddressBook, uid: String): ExistingContact? =
+    (if (book == BOOK) contacts[uid] else others[book to uid]).also { check() }
 
   override fun insert(book: AddressBook, data: ContactData, photo: ByteArray?) {
     check()
     inserts++
-    contacts[data.uid] = ExistingContact(data, isDeleted = false)
+    if (book == BOOK) contacts[data.uid] = ExistingContact(data, isDeleted = false)
+    else others[book to data.uid] = ExistingContact(data, isDeleted = false)
     photos[data.uid] = photo
   }
 
-  override fun update(book: AddressBook, data: ContactData, photo: ByteArray?) {
+  override fun update(book: AddressBook, data: ContactData) {
     check()
     updates++
-    contacts[data.uid] = ExistingContact(data, isDeleted = false)
-    photos[data.uid] = photo
+    if (book == BOOK) contacts[data.uid] = ExistingContact(data, isDeleted = false)
+    else others[book to data.uid] = ExistingContact(data, isDeleted = false)
   }
 
   override fun delete(book: AddressBook, uid: String) {
     check()
     deletes++
-    contacts.remove(uid)
+    if (book == BOOK) contacts.remove(uid) else others.remove(book to uid)
   }
 
   /** 利用者か同期先が、連絡先の内容を書き換えたことにする。 */
@@ -55,11 +58,15 @@ class FakeContactsAccess : ContactsAccess {
 
 class InMemoryContactSyncStore(private var book: AddressBook? = null) : ContactSyncStore {
   val stored = mutableMapOf<String, ContactSyncRecord>()
+  private var last = book
 
   override fun addressBook(): AddressBook? = book
 
   override fun setAddressBook(book: AddressBook?) {
-    if (book != this.book) stored.clear()
+    if (book != null && book != last) {
+      stored.clear()
+      last = book
+    }
     this.book = book
   }
 

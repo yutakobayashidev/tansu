@@ -105,7 +105,10 @@ class ContactsSyncTest {
     contacts.edit(uid) { rows -> rows + ContactRow(ContactRow.Kind.Note, "連絡先アプリで足したメモ") }
     val edited = contacts.contacts.getValue(uid).data
 
-    assertEquals(ContactsSyncStatus.Done(synced = 0, edited = 1, removed = 0), sync.sync())
+    assertEquals(
+      ContactsSyncStatus.Done(synced = 0, edited = 1, removed = 0, editedNames = listOf("山田 太郎")),
+      sync.sync(),
+    )
     assertEquals(edited, contacts.contacts.getValue(uid).data)
     assertEquals(0, contacts.updates)
 
@@ -119,7 +122,10 @@ class ContactsSyncTest {
     sync.sync()
     contacts.edit(card.uid.toString()) { rows -> rows + ContactRow(ContactRow.Kind.Note, "メモ") }
 
-    assertEquals(ContactsSyncStatus.Done(synced = 0, edited = 1, removed = 0), sync.sync())
+    assertEquals(
+      ContactsSyncStatus.Done(synced = 0, edited = 1, removed = 0, editedNames = listOf("山田 太郎")),
+      sync.sync(),
+    )
 
     assertEquals(0, contacts.updates)
   }
@@ -134,6 +140,63 @@ class ContactsSyncTest {
 
     assertEquals(1, contacts.inserts)
     assertNull(contacts.contacts[card.uid.toString()])
+  }
+
+  @Test
+  fun `tansu で削除した名刺でも、連絡先の側で編集されていれば、連絡先を残して管理から外す`() = runTest {
+    // 利用者が手を入れた連絡先を、黙って消さない。
+    val (hash, card) = save("山田 太郎")
+    sync.sync()
+    val uid = card.uid.toString()
+    contacts.edit(uid) { rows -> rows + ContactRow(ContactRow.Kind.Note, "連絡先アプリで足したメモ") }
+
+    cards.deleteCard(hash, card.uid)
+    assertEquals(ContactsSyncStatus.Done(synced = 0, edited = 0, removed = 0), sync.sync())
+
+    assertEquals(0, contacts.deletes)
+    assertTrue(uid in contacts.contacts)
+    assertTrue(store.stored.isEmpty())
+  }
+
+  @Test
+  fun `同期をやめて同じアドレス帳を選び直しても、削除された連絡先を作り直さない`() = runTest {
+    val (_, card) = save("山田 太郎")
+    sync.sync()
+    contacts.contacts.remove(card.uid.toString())
+    sync.sync()
+
+    sync.selectAddressBook(null)
+    sync.selectAddressBook(FakeContactsAccess.BOOK)
+
+    assertEquals(ContactsSyncStatus.Done(synced = 0, edited = 0, removed = 1), sync.status.value)
+    assertEquals(1, contacts.inserts)
+  }
+
+  @Test
+  fun `別のアドレス帳に変えたら、そちらに作り、前のアドレス帳の連絡先には触らない`() = runTest {
+    val (_, card) = save("山田 太郎")
+    sync.sync()
+    val other = AddressBook("Other (tester) #2", ContactsAccess.DAVX5_ADDRESS_BOOK)
+    contacts.books += other
+
+    sync.selectAddressBook(other)
+
+    assertEquals(2, contacts.inserts)
+    assertEquals(0, contacts.deletes)
+    assertTrue(card.uid.toString() in contacts.contacts)
+    assertTrue((other to card.uid.toString()) in contacts.others)
+  }
+
+  @Test
+  fun `編集されていて上書きしていない名刺の氏名を返す`() = runTest {
+    val (_, card) = save("山田 太郎")
+    sync.sync()
+    contacts.edit(card.uid.toString()) { rows -> rows + ContactRow(ContactRow.Kind.Note, "メモ") }
+
+    assertEquals(
+      ContactsSyncStatus.Done(synced = 0, edited = 1, removed = 0, editedNames = listOf("山田 太郎")),
+      sync.sync(),
+    )
   }
 
   @Test

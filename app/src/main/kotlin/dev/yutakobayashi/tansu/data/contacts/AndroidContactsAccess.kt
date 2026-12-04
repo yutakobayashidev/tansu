@@ -77,22 +77,29 @@ class AndroidContactsAccess(private val context: Context) : ContactsAccess {
     if (id != null && photo != null) writePhoto(id, photo)
   }
 
-  override fun update(book: AddressBook, data: ContactData, photo: ByteArray?) = guarded {
-    val (id, _) = rawContact(book, data.uid) ?: return@guarded insert(book, data, photo)
+  override fun update(book: AddressBook, data: ContactData) = guarded {
+    val (id, _) = rawContact(book, data.uid) ?: return@guarded insert(book, data, photo = null)
+    val current = rows(id).groupBy { it.kind.mimeType }
+    val wanted = data.rows.groupBy { it.kind.mimeType }
+    // 内容が変わった種類だけを入れ替える。変わっていない種類の行は、利用者が足した列（ふりがな・種別など）ごと残す。
+    val changed =
+      MIME_TYPES.filter { type ->
+        ContactData.fingerprintOf(current[type].orEmpty()) != ContactData.fingerprintOf(wanted[type].orEmpty())
+      }
+    if (changed.isEmpty()) return@guarded
     val operations = ArrayList<ContentProviderOperation>()
-    // tansu が書く種類のデータ行だけを入れ替える。同期アプリが持つほかの行（グループ、未知のプロパティなど）は残す。
     operations +=
       ContentProviderOperation.newDelete(Data.CONTENT_URI)
         .withSelection(
-          "${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} IN (${MIME_TYPES.joinToString(",") { "?" }})",
-          arrayOf(id.toString()) + MIME_TYPES,
+          "${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} IN (${changed.joinToString(",") { "?" }})",
+          arrayOf(id.toString()) + changed,
         )
         .build()
-    data.rows.forEach { row ->
+    changed.flatMap { wanted[it].orEmpty() }.forEach { row ->
       operations += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValue(Data.RAW_CONTACT_ID, id).withRow(row).build()
     }
     resolver.applyBatch(ContactsContract.AUTHORITY, operations)
-    if (photo != null) writePhoto(id, photo)
+    Unit
   }
 
   override fun delete(book: AddressBook, uid: String) = guarded {
@@ -205,6 +212,19 @@ class AndroidContactsAccess(private val context: Context) : ContactsAccess {
     runCatching { resolver.openAssetFileDescriptor(uri, "rw")?.use { it.createOutputStream().use { out -> out.write(jpeg) } } }
   }
 
+  private val ContactRow.Kind.mimeType: String
+    get() =
+      when (this) {
+        ContactRow.Kind.Name -> StructuredName.CONTENT_ITEM_TYPE
+        ContactRow.Kind.Nickname -> Nickname.CONTENT_ITEM_TYPE
+        ContactRow.Kind.Organization -> Organization.CONTENT_ITEM_TYPE
+        ContactRow.Kind.PhoneWork, ContactRow.Kind.PhoneMobile, ContactRow.Kind.FaxWork -> Phone.CONTENT_ITEM_TYPE
+        ContactRow.Kind.Email -> Email.CONTENT_ITEM_TYPE
+        ContactRow.Kind.Address -> StructuredPostal.CONTENT_ITEM_TYPE
+        ContactRow.Kind.Website -> Website.CONTENT_ITEM_TYPE
+        ContactRow.Kind.Note -> Note.CONTENT_ITEM_TYPE
+      }
+
   private fun String?.nullIfEmpty(): String? = this?.takeIf { it.isNotEmpty() }
 
   private inline fun <T> guarded(block: () -> T): T =
@@ -215,7 +235,7 @@ class AndroidContactsAccess(private val context: Context) : ContactsAccess {
     }
 
   private companion object {
-    /** tansu が書く種類のデータ行。更新のときは、これだけを入れ替える。 */
+    /** tansu が書く種類のデータ行。更新のときは、このうち内容が変わった種類だけを入れ替える。 */
     val MIME_TYPES =
       arrayOf(
         StructuredName.CONTENT_ITEM_TYPE,

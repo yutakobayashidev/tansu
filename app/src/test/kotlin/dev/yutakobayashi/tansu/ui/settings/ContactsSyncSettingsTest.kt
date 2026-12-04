@@ -78,10 +78,15 @@ class ContactsSyncSettingsTest {
 
   @Test
   fun `同期の結果と、編集された連絡先の上書きを出す`() {
-    show(addressBook = book, status = ContactsSyncStatus.Done(synced = 3, edited = 1, removed = 0))
+    show(
+      addressBook = book,
+      status = ContactsSyncStatus.Done(synced = 3, edited = 1, removed = 0, editedNames = listOf("山田 太郎")),
+    )
 
     composeTestRule.onNodeWithTag(ContactsSyncTestTags.TARGET).assertTextContains(book.name, substring = true)
     composeTestRule.onNodeWithTag(ContactsSyncTestTags.STATUS).assertTextContains("3", substring = true)
+    // どの連絡先を上書きするのかが分かるよう、氏名を出す。
+    composeTestRule.onNodeWithTag(ContactsSyncTestTags.STATUS).assertTextContains("山田 太郎", substring = true)
     composeTestRule.onNodeWithTag(ContactsSyncTestTags.OVERWRITE).performClick()
     assertEquals(1, overwriteClicks)
   }

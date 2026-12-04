@@ -30,11 +30,19 @@ interface ContactsAccess {
   /** [book] にある、`UID` が [uid] の連絡先。無ければ `null`。 */
   fun find(book: AddressBook, uid: String): ExistingContact?
 
-  /** [book] に [data] の連絡先を作る。[photo] は JPEG で、付けないなら `null`。 */
+  /**
+   * [book] に [data] の連絡先を作る。[photo] は JPEG で、付けないなら `null`。
+   * 写真を書くのは、作るときだけである。あとから差し替えたり消したりしない。
+   */
   fun insert(book: AddressBook, data: ContactData, photo: ByteArray?)
 
-  /** [book] の `UID` が [data] と同じ連絡先を、[data] の内容にする。 */
-  fun update(book: AddressBook, data: ContactData, photo: ByteArray?)
+  /**
+   * [book] の `UID` が [data] と同じ連絡先を、[data] の内容にする。
+   *
+   * 内容が変わった種類のデータ行だけを入れ替える。変わっていない種類の行と、tansu が書かない種類の行
+   * （誕生日・グループなど）、写真には触れない。利用者が連絡先に足したものを、必要以上に消さないためである。
+   */
+  fun update(book: AddressBook, data: ContactData)
 
   /** [book] の `UID` が [uid] の連絡先を削除する。同期先からの削除は、同期アプリが行う。 */
   fun delete(book: AddressBook, uid: String)

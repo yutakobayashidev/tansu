@@ -41,7 +41,8 @@ internal interface ContactSyncDao {
 /**
  * 選んだアドレス帳を SharedPreferences に、名刺ごとの記録を Room に置く [ContactSyncStore]。
  *
- * 同期先を変えたら、記録をすべて消す。記録は、選んでいるアドレス帳についてのものだからである。
+ * 別のアドレス帳に変えたら、記録をすべて消す。記録は、そのアドレス帳についてのものだからである。
+ * 同期をやめても、最後に選んだアドレス帳と記録は残す。
  */
 class PersistentContactSyncStore(
   private val preferences: SharedPreferences,
@@ -49,24 +50,25 @@ class PersistentContactSyncStore(
 ) : ContactSyncStore {
   private val dao = database.contactSyncDao()
 
-  override fun addressBook(): AddressBook? {
+  override fun addressBook(): AddressBook? = if (preferences.getBoolean(KEY_ENABLED, false)) lastAddressBook() else null
+
+  /** 最後に選んだアドレス帳。同期をやめても覚えておき、記録がどのアドレス帳のものかを見分ける。 */
+  private fun lastAddressBook(): AddressBook? {
     val name = preferences.getString(KEY_NAME, null) ?: return null
     val type = preferences.getString(KEY_TYPE, null) ?: return null
     return AddressBook(name, type)
   }
 
   override fun setAddressBook(book: AddressBook?) {
-    if (book == addressBook()) return
+    val last = lastAddressBook()
     preferences.edit(commit = true) {
-      if (book == null) {
-        remove(KEY_NAME)
-        remove(KEY_TYPE)
-      } else {
+      putBoolean(KEY_ENABLED, book != null)
+      if (book != null && book != last) {
         putString(KEY_NAME, book.name)
         putString(KEY_TYPE, book.type)
+        // 記録は前のアドレス帳のものなので消す。消す前にプロセスが終わっても、次の起動で消せるようにする。
+        putBoolean(KEY_RECORDS_STALE, true)
       }
-      // 記録を消す前にプロセスが終わっても、次の起動で消せるようにする。
-      putBoolean(KEY_RECORDS_STALE, true)
     }
   }
 
@@ -95,6 +97,7 @@ class PersistentContactSyncStore(
 
   companion object {
     const val FILE_NAME = "contacts_sync"
+    private const val KEY_ENABLED = "enabled"
     private const val KEY_NAME = "account_name"
     private const val KEY_TYPE = "account_type"
     private const val KEY_RECORDS_STALE = "records_stale"
