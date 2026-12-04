@@ -2,6 +2,7 @@ package dev.yutakobayashi.tansu.ui.home
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.viewModelScope
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -14,6 +15,8 @@ import dev.yutakobayashi.tansu.domain.ImageProgress
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -57,6 +60,9 @@ class HomeViewModelTest {
 
   @After
   fun tearDown() {
+    // 実スレッドで進む列挙が、テストの終了後に Main へ戻ってくることがある。その途中で resetMain すると
+    // kotlinx-coroutines-test が IllegalStateException を投げるので、先に ViewModel の処理を止めて待つ。
+    runBlocking { viewModel.viewModelScope.coroutineContext.job.cancelAndJoin() }
     database.close()
     context.deleteDatabase(DATABASE)
     Dispatchers.resetMain()
