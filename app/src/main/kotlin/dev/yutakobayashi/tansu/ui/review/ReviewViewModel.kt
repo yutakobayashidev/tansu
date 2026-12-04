@@ -94,20 +94,21 @@ class ReviewViewModel(
   }
 
   private suspend fun load() {
-    if (documentUri in analysisQueue.pending.value) {
-      _state.value = ReviewUiState.Analyzing
-      analysisQueue.pending.first { documentUri !in it }
-    }
     val hash =
       folders.contentHash(documentUri)
         ?: run {
           _state.value = ReviewUiState.Unavailable
           return
         }
+    _backImage.value = folders.backImage(hash)
+    // 連続撮影の列にあれば、列の解析が終わるのを待ってから結果を読む（ADR 0015）。
+    if (documentUri in analysisQueue.pending.value) {
+      _state.value = ReviewUiState.Analyzing
+      analysisQueue.pending.first { documentUri !in it }
+    }
     val analysis = cards.analysis(hash)
     if (analysis != null) sourceImage = hash
     _state.value = analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
-    _backImage.value = folders.backImage(hash)
   }
 
   /** 画像を取り込み、解析を 1 回実行する。解析前か失敗後でなければ何もしない。 */
