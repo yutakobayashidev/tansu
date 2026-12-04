@@ -113,6 +113,9 @@ dependencies {
   // 名刺の QR コードを端末内で読む。モデルは Google Play 開発者サービスから取得する版（ADR 0013）
   implementation(libs.mlkit.barcode.scanning)
 
+  // 撮影（ADR 0014）。撮影画面は Google Play 開発者サービスが出すので、カメラの権限は要らない
+  implementation(libs.mlkit.document.scanner)
+
   // Compose
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)

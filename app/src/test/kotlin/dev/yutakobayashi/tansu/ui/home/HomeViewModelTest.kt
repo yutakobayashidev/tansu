@@ -3,6 +3,8 @@ package dev.yutakobayashi.tansu.ui.home
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
+import dev.yutakobayashi.tansu.data.capture.FakeDocumentScanner
+import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -13,6 +15,7 @@ import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import java.io.File
+import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -27,6 +30,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +46,7 @@ class HomeViewModelTest {
   private val access = FakeFolderAccess()
 
   private lateinit var database: TansuDatabase
+  private lateinit var folders: FolderRepository
   private lateinit var viewModel: HomeViewModel
 
   @Before
@@ -54,8 +60,8 @@ class HomeViewModelTest {
       SharedImageFiles(File(context.cacheDir, "exports/images")),
       io,
     )
-    val folders = FolderRepository(InMemoryFolderStore(), access, database, cards, io)
-    viewModel = HomeViewModel(MutableStateFlow(false), folders)
+    folders = FolderRepository(InMemoryFolderStore(), access, database, cards, io)
+    viewModel = newViewModel(FakeDocumentScanner(available = true))
   }
 
   @After
@@ -100,6 +106,134 @@ class HomeViewModelTest {
     assertEquals(FolderUiState.Unavailable, awaitFolder { it !is FolderUiState.Loaded })
   }
 
+  @Test
+  fun captureIsHiddenWhenScannerIsUnavailable() {
+    assertTrue(viewModel.canCapture.value)
+
+    replaceViewModel(FakeDocumentScanner(available = false))
+
+    assertFalse(viewModel.canCapture.value)
+  }
+
+  @Test
+  fun scannerFoundUnsupportedOnLaunchHidesCapture() = runBlocking {
+    viewModel.onScannerUnavailable()
+
+    assertFalse(viewModel.canCapture.value)
+    assertEquals(CaptureUiState.ScannerUnavailable, viewModel.capture.value)
+  }
+
+  @Test
+  fun captureWithoutFolderPicksFolderFirstThenScans() = runBlocking {
+    viewModel.onCaptureRequested()
+    assertEquals(CaptureUiState.PickFolder, awaitCapture { it != CaptureUiState.Waiting })
+    viewModel.onCaptureLaunched()
+
+    viewModel.onFolderSelected(TREE)
+
+    assertEquals(CaptureUiState.Scan, awaitCapture { it != CaptureUiState.Waiting })
+    assertTrue(TREE in access.writable)
+  }
+
+  @Test
+  fun cancellingFolderPickAbandonsCapture() = runBlocking {
+    viewModel.onCaptureRequested()
+    awaitCapture { it == CaptureUiState.PickFolder }
+    viewModel.onCaptureLaunched()
+
+    viewModel.onFolderPickCancelled()
+
+    assertEquals(CaptureUiState.Idle, viewModel.capture.value)
+  }
+
+  @Test
+  fun readOnlyFolderGuidesToReselectFolder() = runBlocking {
+    access.grantsWrite = false
+    viewModel.onFolderSelected(TREE)
+    awaitFolder { it is FolderUiState.Loaded }
+
+    viewModel.onCaptureRequested()
+    assertEquals(CaptureUiState.WriteNotPermitted, awaitCapture { it != CaptureUiState.Waiting })
+
+    // 選び直しで書き込みも許可されれば、そのまま撮影へ進む。
+    viewModel.onRepickFolderForCapture()
+    assertEquals(CaptureUiState.PickFolder, viewModel.capture.value)
+    viewModel.onCaptureLaunched()
+    access.grantsWrite = true
+    viewModel.onFolderSelected(TREE)
+
+    assertEquals(CaptureUiState.Scan, awaitCapture { it != CaptureUiState.Waiting })
+  }
+
+  @Test
+  fun scanningOnePageSavesFrontAndOpensIt() = runBlocking {
+    selectWritableFolder()
+
+    viewModel.onScanned(listOf(fakePage(FRONT)))
+
+    val saved = awaitCapture { it is CaptureUiState.Saved } as CaptureUiState.Saved
+    assertEquals("tansu-20261204-093005-1.jpg", saved.image.displayName)
+    val loaded = awaitFolder { it is FolderUiState.Loaded && it.images.isNotEmpty() } as FolderUiState.Loaded
+    assertEquals(listOf("tansu-20261204-093005-1.jpg"), loaded.images.map { it.displayName })
+  }
+
+  @Test
+  fun scanningTwoPagesSavesBothAndOpensFront() = runBlocking {
+    selectWritableFolder()
+
+    viewModel.onScanned(listOf(fakePage(FRONT), fakePage(BACK)))
+
+    val saved = awaitCapture { it is CaptureUiState.Saved } as CaptureUiState.Saved
+    assertEquals("tansu-20261204-093005-1.jpg", saved.image.displayName)
+    assertEquals(
+      listOf("tansu-20261204-093005-1.jpg", "tansu-20261204-093005-2.jpg"),
+      access.documents.map { it.document.displayName },
+    )
+    val loaded = awaitFolder { it is FolderUiState.Loaded && it.images.size == 2 } as FolderUiState.Loaded
+    assertEquals(saved.image.uri, loaded.images.first { it.displayName.endsWith("-1.jpg") }.uri)
+  }
+
+  @Test
+  fun closingScannerWithoutPagesSavesNothing() = runBlocking {
+    selectWritableFolder()
+
+    viewModel.onScanned(emptyList())
+
+    assertEquals(CaptureUiState.Idle, viewModel.capture.value)
+    assertTrue(access.documents.isEmpty())
+  }
+
+  @Test
+  fun losingWritePermissionBeforeSavingGuidesToReselect() = runBlocking {
+    selectWritableFolder()
+    access.writable.clear()
+
+    viewModel.onScanned(listOf(fakePage(FRONT)))
+
+    assertEquals(CaptureUiState.WriteNotPermitted, awaitCapture { it != CaptureUiState.Saving })
+    assertTrue(access.documents.isEmpty())
+  }
+
+  private suspend fun selectWritableFolder() {
+    viewModel.onCaptureRequested()
+    awaitCapture { it == CaptureUiState.PickFolder }
+    viewModel.onCaptureLaunched()
+    viewModel.onFolderSelected(TREE)
+    awaitCapture { it == CaptureUiState.Scan }
+    viewModel.onCaptureLaunched()
+  }
+
+  private fun newViewModel(scanner: FakeDocumentScanner) =
+    HomeViewModel(MutableStateFlow(false), folders, scanner, now = { TAKEN_AT })
+
+  private fun replaceViewModel(scanner: FakeDocumentScanner) {
+    runBlocking { viewModel.viewModelScope.coroutineContext.job.cancelAndJoin() }
+    viewModel = newViewModel(scanner)
+  }
+
+  private suspend fun awaitCapture(predicate: (CaptureUiState) -> Boolean): CaptureUiState =
+    withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.capture.first(predicate) } }
+
   /** 実スレッドで進む保存と列挙を、実時間で待つ。 */
   private suspend fun awaitFolder(predicate: (FolderUiState) -> Boolean): FolderUiState =
     withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.folder.first(predicate) } }
@@ -107,5 +241,8 @@ class HomeViewModelTest {
   private companion object {
     const val DATABASE = "home-view-model-test.db"
     const val TREE = "content://provider/tree/cards"
+    val TAKEN_AT: LocalDateTime = LocalDateTime.of(2026, 12, 4, 9, 30, 5)
+    val FRONT = ByteArray(64) { it.toByte() }
+    val BACK = ByteArray(64) { (it * 3).toByte() }
   }
 }

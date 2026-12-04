@@ -121,6 +121,18 @@ Maestro flows:
    android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
    ```
 
+   The capture flow (ADR 0014) uses the same setup and needs an AVD with
+   Google Play services (the default `google_apis` image). It checks that
+   「撮影」 is shown, that tapping it without a folder asks for one first and
+   then opens the document scanner, and that the second tap opens the scanner
+   without asking again. Without a Google account the AVD cannot download the
+   scanner module and shows an error screen; the flow cancels it. The scanner
+   screen itself is checked on a physical device:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/capture.yaml
+   ```
+
    The QR flow (ADR 0013) has its own setup, which pushes one fictional card
    with a vCard QR code. The fake reading misreads the email and drops the
    mobile number and URL; the flow checks that the QR values replace them and
