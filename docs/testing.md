@@ -198,6 +198,62 @@ Maestro flows:
 Return `emulator` to `false` before committing unless a change genuinely needs
 an emulator in CI.
 
+## Contacts sync with DAVx⁵ on the emulator
+
+Contacts sync (ADR 0018) depends on how DAVx⁵ treats contacts that another app
+writes into its address-book account. That is DAVx⁵'s internal behaviour, not a
+documented contract, so check it again after raising the DAVx⁵ version.
+[Experiment 0002](experiments/0002-contacts-sync-via-davx5.md) records the
+expected results (E2–E5).
+
+1. Start the AVD and a CardDAV server on the host. The AVD reaches the host at
+   `10.0.2.2`:
+
+   ```bash
+   nix run nixpkgs#radicale -- --hosts 0.0.0.0:5232 \
+     --storage-filesystem-folder /tmp/radicale --auth-type none
+   curl -u tester:x -X MKCOL -H 'Content-Type: application/xml' --data \
+     '<mkcol xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><set><prop><resourcetype><collection/><C:addressbook/></resourcetype><displayname>Experiment</displayname></prop></set></mkcol>' \
+     http://127.0.0.1:5232/tester/contacts/
+   ```
+
+2. Install DAVx⁵ from F-Droid (`at.bitfire.davdroid`), open its login screen
+   with the server prefilled, and finish the account in the UI. Then grant the
+   contacts permissions and turn on sync for the address book in the CardDAV
+   tab:
+
+   ```bash
+   adb -s emulator-5554 install davx5.apk
+   adb -s emulator-5554 shell am start -n at.bitfire.davdroid/.ui.setup.LoginActivity \
+     -d http://10.0.2.2:5232/tester/ --es username tester --es password x
+   adb -s emulator-5554 shell pm grant at.bitfire.davdroid android.permission.READ_CONTACTS
+   adb -s emulator-5554 shell pm grant at.bitfire.davdroid android.permission.WRITE_CONTACTS
+   ```
+
+3. In tansu, save a few cards (for example with `.maestro/image-detail.yaml`),
+   open settings, choose the address book under 「連絡先との同期」, and wait
+   about a minute. Each saved card appears on the server as `<card UID>.vcf`
+   with the same `UID`:
+
+   ```bash
+   ls /tmp/radicale/collection-root/tester/contacts/
+   adb -s emulator-5554 shell content query \
+     --uri content://com.android.contacts/raw_contacts \
+     --projection _id:dirty:deleted:sourceid:sync1
+   ```
+
+4. Edit one vCard on the server (add a `NOTE` line), delete
+   `.Radicale.cache` in the collection, sync in DAVx⁵, and press 「今すぐ同期」
+   in tansu. The card is reported as edited in contacts and is not overwritten.
+
+`AndroidContactsAccessTest` checks the Contacts Provider round trip on its own,
+without DAVx⁵:
+
+```bash
+android-dev gradle :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=dev.yutakobayashi.tansu.data.contacts.AndroidContactsAccessTest
+```
+
 ## Physical device
 
 Select the device explicitly with `adb -s SERIAL`, and pass
