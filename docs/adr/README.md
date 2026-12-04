@@ -29,3 +29,4 @@
 | [0012](0012-rfc3986-links-and-alternate-org-name.md) | Accepted | 印字された URL は書き出すときに RFC 3986 の URI にする（スキームの無い書き方は DNS 名として正しいときだけ `https://` を補う）。組織名の別表記を `org_alt` として残す |
 | [0013](0013-read-qr-codes-on-device-and-prefer-them.md) | Accepted | 名刺の QR コードを端末内（ML Kit）で読み、連絡先は同じ人の候補に重ねて QR の値を優先する。URL は候補が 1 件のときだけ足す |
 | [0014](0014-capture-with-document-scanner-and-two-sided-cards.md) | Accepted | ML Kit のドキュメントスキャナで撮影を内蔵し、最大 2 ページを表と裏の組として 1 回の要求で解析する |
+| [0015](0015-continuous-capture-with-background-analysis.md) | Accepted | 解析の設定があれば、撮影した名刺を撮影の操作として裏で 1 枚ずつ解析し、すぐ次のスキャナを開く。結果はあとで一覧から確認して保存する |

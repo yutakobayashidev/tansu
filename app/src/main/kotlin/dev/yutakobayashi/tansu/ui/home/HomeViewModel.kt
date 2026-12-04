@@ -2,6 +2,7 @@ package dev.yutakobayashi.tansu.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.capture.CapturedPage
 import dev.yutakobayashi.tansu.data.capture.DocumentScanner
 import dev.yutakobayashi.tansu.data.folder.CaptureFolder
@@ -9,12 +10,14 @@ import dev.yutakobayashi.tansu.data.folder.FolderListing
 import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.domain.FolderImage
+import dev.yutakobayashi.tansu.domain.ImageProgress
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /** ホーム画面に出すフォルダの状態。 */
@@ -66,9 +69,11 @@ sealed interface CaptureUiState {
 
 class HomeViewModel(
   /** 選んだ認証方式が解析に使える状態か。`AuthMethodSelection.isReady` を渡す。 */
-  isAnalysisReady: StateFlow<Boolean>,
+  private val isAnalysisReady: StateFlow<Boolean>,
   private val folders: FolderRepository,
   scanner: DocumentScanner,
+  /** 連続撮影で、撮った名刺を画面とは別に解析する列（ADR 0015）。 */
+  private val analysisQueue: AnalysisQueue = AnalysisQueue.None,
   private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
   /** 選んだ認証方式が解析に使える状態か。使えなければ設定へ誘導する（AC13）。 */
@@ -96,6 +101,11 @@ class HomeViewModel(
 
   /** フォルダを選び終えたら撮影へ進むか。 */
   private var captureAfterPick = false
+
+  init {
+    // 解析の列が進むたびに、一覧の「解析中」と、終わった名刺の進み具合を反映する。
+    viewModelScope.launch { analysisQueue.pending.drop(1).collect { refresh() } }
+  }
 
   /** フォルダを列挙し直す。画面に戻るたびに呼び、フォルダ側の変更と解析の進み具合を反映する。 */
   fun refresh() {
@@ -196,7 +206,14 @@ class HomeViewModel(
           // 撮ったばかりの裏も、一覧を求め直すまでの間に出さない。
           hiddenBacks = hiddenBacks + saved.drop(1).map { it.uri }
           val front = saved.first()
-          CaptureUiState.Saved(FolderImage(front.uri, front.displayName, front.lastModified, front.size))
+          if (isAnalysisReady.value) {
+            // 連続撮影（ADR 0015）。解析は列に任せ、終わるのを待たずに次の名刺を撮る。
+            analysisQueue.enqueue(front.uri)
+            CaptureUiState.Scan
+          } else {
+            // 解析できないので、レビュー画面で設定を案内する。
+            CaptureUiState.Saved(FolderImage(front.uri, front.displayName, front.lastModified, front.size))
+          }
         } catch (_: FolderNotWritableException) {
           CaptureUiState.WriteNotPermitted
         } catch (_: IOException) {
@@ -241,7 +258,11 @@ class HomeViewModel(
             }
           }
         _folder.value = FolderUiState.Loaded(listing.name, listed)
-        val withProgress = folders.withProgress(listing.images)
+        val analyzing = analysisQueue.pending.value
+        val withProgress =
+          folders.withProgress(listing.images).map {
+            if (it.uri in analyzing) it.copy(progress = ImageProgress.Analyzing) else it
+          }
         val shown = withProgress.mapTo(HashSet()) { it.uri }
         hiddenBacks = listing.images.map { it.uri }.filterNot { it in shown }.toSet()
         _folder.value = FolderUiState.Loaded(listing.name, withProgress)

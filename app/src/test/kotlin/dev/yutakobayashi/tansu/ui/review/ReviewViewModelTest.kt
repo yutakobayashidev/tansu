@@ -3,7 +3,9 @@ package dev.yutakobayashi.tansu.ui.review
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
+import dev.yutakobayashi.tansu.data.analysis.SequentialAnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.card.CardRepository
@@ -22,8 +24,11 @@ import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.MockAnalysisServer
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -91,9 +96,45 @@ class ReviewViewModelTest {
     Dispatchers.resetMain()
   }
 
-  private fun viewModel(): ReviewViewModel {
-    val runner = AnalysisRunner(cards, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
-    return ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, runner)
+  private fun runner() =
+    AnalysisRunner(cards, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
+
+  private fun viewModel(queue: AnalysisQueue = AnalysisQueue.None): ReviewViewModel =
+    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, runner(), queue)
+
+  @Test
+  fun queueAnalyzesOnceAndLeavesTheResultForReview() = runBlocking {
+    // ADR 0015: 連続撮影の列は、同じ画像を 2 回入れても 1 回だけ送り、結果を確認待ちに残す。
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val queue = SequentialAnalysisQueue(folders, runner(), scope)
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    queue.enqueue(DOCUMENT)
+    queue.enqueue(DOCUMENT)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+
+    assertEquals(1, api.requestCount)
+    assertTrue(cards.analysis(HASH)!!.status is AnalysisStatus.AwaitingReview)
+    assertTrue(cards.cards(HASH).isEmpty())
+    scope.cancel()
+  }
+
+  @Test
+  fun imageInTheQueueWaitsForItInsteadOfSendingAgain() = runBlocking {
+    val queue =
+      object : AnalysisQueue {
+        override val pending = MutableStateFlow(setOf(DOCUMENT))
+
+        override fun enqueue(documentUri: String) = Unit
+      }
+    val viewModel = viewModel(queue)
+    assertEquals(ReviewUiState.Analyzing, viewModel.await { it !is ReviewUiState.Loading })
+
+    viewModel.analyze()
+    queue.pending.value = emptySet()
+
+    assertEquals(ReviewUiState.NotAnalyzed(), viewModel.await { it !is ReviewUiState.Analyzing })
+    assertEquals(0, api.requestCount)
   }
 
   @Test

@@ -96,6 +96,7 @@ fun ReviewScreen(
       folders = container.folderRepository,
       cards = container.cardRepository,
       runner = container.analysisRunner,
+      analysisQueue = container.analysisQueue,
     )
   }
   val state by viewModel.state.collectAsStateWithLifecycle()

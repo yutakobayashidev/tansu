@@ -103,6 +103,7 @@
     <string name="folder_repick">フォルダを選び直す</string>
 
     <string name="progress_unprocessed">未処理</string>
+    <string name="progress_analyzing">解析中</string>
     <string name="progress_awaiting_review">確認待ち</string>
     <string name="progress_completed">完了</string>
     <string name="home_two_sided">両面</string>

@@ -87,7 +87,7 @@ fun HomeScreen(
   val activity = LocalActivity.current
   val scanner = container.documentScanner
   val viewModel: HomeViewModel = viewModel {
-    HomeViewModel(container.authMethodSelection.isReady, container.folderRepository, scanner)
+    HomeViewModel(container.authMethodSelection.isReady, container.folderRepository, scanner, container.analysisQueue)
   }
   val isSettingsComplete by viewModel.isSettingsComplete.collectAsStateWithLifecycle()
   val folder by viewModel.folder.collectAsStateWithLifecycle()
@@ -410,6 +410,8 @@ private fun ProgressBadge(progress: ImageProgress, modifier: Modifier = Modifier
   val (container, content) =
     when (progress) {
       ImageProgress.Unprocessed -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
+      ImageProgress.Analyzing ->
+        MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
       ImageProgress.AwaitingReview ->
         MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
       ImageProgress.Completed -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
@@ -445,6 +447,7 @@ private fun progressLabel(progress: ImageProgress): String =
   stringResource(
     when (progress) {
       ImageProgress.Unprocessed -> R.string.progress_unprocessed
+      ImageProgress.Analyzing -> R.string.progress_analyzing
       ImageProgress.AwaitingReview -> R.string.progress_awaiting_review
       ImageProgress.Completed -> R.string.progress_completed
     }

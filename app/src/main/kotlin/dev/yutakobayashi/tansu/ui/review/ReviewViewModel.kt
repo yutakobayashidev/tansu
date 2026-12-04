@@ -3,6 +3,7 @@ package dev.yutakobayashi.tansu.ui.review
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunResult
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
 import dev.yutakobayashi.tansu.data.card.CardRepository
@@ -15,6 +16,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** レビュー画面の状態。画像は固定し、解析の進み具合に応じて下半分だけが変わる。 */
@@ -69,6 +71,8 @@ class ReviewViewModel(
   private val folders: FolderRepository,
   private val cards: CardRepository,
   private val runner: AnalysisRunner,
+  /** 連続撮影の解析の列（ADR 0015）。列にある画像は、解析ボタンで送り直さず、列の解析を待つ。 */
+  private val analysisQueue: AnalysisQueue = AnalysisQueue.None,
 ) : ViewModel() {
   /** 選んだ認証方式が解析に使える状態か。使えなければ解析ボタンを無効にする（AC13）。 */
   val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
@@ -84,6 +88,10 @@ class ReviewViewModel(
   }
 
   private suspend fun load() {
+    if (documentUri in analysisQueue.pending.value) {
+      _state.value = ReviewUiState.Analyzing
+      analysisQueue.pending.first { documentUri !in it }
+    }
     val hash =
       folders.contentHash(documentUri)
         ?: run {
@@ -98,6 +106,7 @@ class ReviewViewModel(
   /** 画像を取り込み、解析を 1 回実行する。解析前か失敗後でなければ何もしない。 */
   fun analyze() {
     if (_state.value !is ReviewUiState.NotAnalyzed || !isAnalysisReady.value) return
+    if (documentUri in analysisQueue.pending.value) return
     _state.value = ReviewUiState.Analyzing
     viewModelScope.launch {
       val analysis =
