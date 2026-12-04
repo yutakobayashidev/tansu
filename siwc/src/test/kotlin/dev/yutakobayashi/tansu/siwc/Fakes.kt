@@ -7,7 +7,10 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class InMemorySiwcCredentialStore(var stored: SiwcStoredState? = null) : SiwcCredentialStore {
-  override fun read(): SiwcStoredState? = stored
+  /** 真なら、鍵の保管先を一時的に使えないときのように、読めない。値は残る。 */
+  var unavailable = false
+
+  override fun read(): SiwcStoredState? = if (unavailable) throw SiwcStoreUnavailableException() else stored
 
   override fun write(state: SiwcStoredState) {
     stored = state
