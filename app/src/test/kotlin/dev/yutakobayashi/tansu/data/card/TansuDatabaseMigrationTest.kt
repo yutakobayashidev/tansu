@@ -190,6 +190,34 @@ class TansuDatabaseMigrationTest {
     assertTrue(candidate.qrValues.isEmpty())
   }
 
+  /** ADR 0017: 解析の由来の列を加える前（版 9）の名刺は、由来なしで読める。 */
+  @Test
+  fun cardsSavedInVersion9HaveNoProvenance() = runTest {
+    createDatabase(version = 9) { db ->
+      db.insertOrThrow("source_image", null, ContentValues().apply {
+        put("content_hash", HASH)
+        put("copied_file", HASH)
+      })
+      db.insertOrThrow("analysis", null, ContentValues().apply {
+        put("source_image", HASH)
+        put("status", StoredAnalysisStatus.COMPLETED.name)
+        put("candidate_count", 1)
+      })
+      db.insertOrThrow("card", null, emptyDetails().apply {
+        put("uid", UID)
+        put("source_image", HASH)
+        put("fn", "山田 太郎")
+      })
+    }
+
+    val dao = TansuDatabase.build(context, DATABASE).also { database = it }.cardDao()
+
+    val saved = dao.savedCards().single().toDomain()
+    assertEquals("山田 太郎", saved.card.fn.value)
+    assertNull(saved.provenance)
+    assertNull(dao.analysis(HASH)!!.provenance)
+  }
+
   /** [version] の schema の表と索引を作り、Room が記録する版と識別ハッシュを書いてから [seed] で行を入れる。 */
   private fun createDatabase(version: Int, seed: (SQLiteDatabase) -> Unit) {
     val schema = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject.getValue("database").jsonObject

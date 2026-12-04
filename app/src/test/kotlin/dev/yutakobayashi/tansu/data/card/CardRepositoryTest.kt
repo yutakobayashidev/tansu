@@ -2,6 +2,7 @@ package dev.yutakobayashi.tansu.data.card
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.yutakobayashi.tansu.domain.AnalysisProvenance
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.Card
@@ -199,6 +200,56 @@ class CardRepositoryTest {
     assertEquals(saved.single().uid, stored[0].uid)
     assertEquals(replaced[1].uid, stored[1].uid)
     assertEquals(AnalysisStatus.Completed, repository.analysis(hash)!!.status)
+  }
+
+  @Test
+  fun savedCardsKeepTheirOwnProvenanceUntilTheyAreReplaced() = runTest {
+    // ADR 0017: 解析し直しても、確定して置き換えるまでは、保存済みの名刺の由来は変わらない。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    val old = AnalysisProvenance("model-old", "prompt-1", 1_000)
+    val new = AnalysisProvenance("model-new", "prompt-2", 2_000)
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")), old)
+    saveCards(hash, "山田 太郎")
+
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")), new)
+    assertEquals(old, repository.savedCards().single().provenance)
+    saveCards(hash, "山田 太郎")
+
+    assertEquals(new, repository.savedCards().single().provenance)
+  }
+
+  @Test
+  fun replacingKeepsTheUidWhenOnlyOneOldAndOneNewCardAreLeftUnmatched() = runTest {
+    // ADR 0017: 新しいモデルが氏名を少し違って読んでも、対応が 1 通りに決まるなら同じ人として UID を引き継ぐ。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎"), candidate(hash, "髙橋 次郎")))
+    val saved = saveCards(hash, "山田 太郎", "髙橋 次郎")
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎"), candidate(hash, "高橋 次郎")))
+
+    saveCards(hash, "山田 太郎", "高橋 次郎")
+
+    val stored = repository.cards(hash)
+    assertEquals(listOf("山田 太郎", "高橋 次郎"), stored.map { it.fn.value })
+    assertEquals(saved.map { it.uid }, stored.map { it.uid })
+  }
+
+  @Test
+  fun replacingGivesNewUidsWhenTheMatchIsAmbiguous() = runTest {
+    // 対応が決まらないときは引き継がない。別の人の連絡先を上書きしないためである。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎"), candidate(hash, "髙橋 次郎")))
+    val saved = saveCards(hash, "山田 太郎", "髙橋 次郎")
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太朗"), candidate(hash, "高橋 次郎")))
+
+    saveCards(hash, "山田 太朗", "高橋 次郎")
+
+    assertTrue(repository.cards(hash).none { card -> saved.any { it.uid == card.uid } })
   }
 
   @Test

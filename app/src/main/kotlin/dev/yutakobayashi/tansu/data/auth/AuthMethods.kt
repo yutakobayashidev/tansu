@@ -22,7 +22,7 @@ class ByoAuthMethod(
 
   override suspend fun analysisClient(): AnalysisClient? {
     val current = credentials.credentials() ?: return null
-    return AnalysisClient { images -> client.analyze(current, images) }
+    return AnalysisClient.of(current.model) { images -> client.analyze(current, images) }
   }
 
   companion object {

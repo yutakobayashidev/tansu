@@ -1,5 +1,6 @@
 package dev.yutakobayashi.tansu.data.analysis
 
+import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -86,6 +87,17 @@ object CardReading {
 
   /** 1 回の要求に載せる画像の上限。両面の名刺の表と裏。 */
   const val MAX_IMAGES = 2
+
+  /**
+   * 指示文と出力スキーマの識別子。どちらかを変えると変わる（ADR 0017）。
+   *
+   * 解析の由来として記録し、どの版の指示で読んだ名刺かを後から見分けられるようにする。手で上げる番号にしないのは、
+   * 上げ忘れると、違う指示で読んだ名刺が同じ版に見えるためである。
+   */
+  val VERSION: String by lazy {
+    val text = listOf(INSTRUCTIONS, TWO_SIDED_INSTRUCTIONS, cardsSchema().toString()).joinToString("\u0000")
+    MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).take(6).joinToString("") { "%02x".format(it) }
+  }
 
   /** `json_schema` の厳格モードに合わせ、未知のキーや欠けたキーを応答不正として扱う。 */
   private val payloadJson = Json { ignoreUnknownKeys = false }

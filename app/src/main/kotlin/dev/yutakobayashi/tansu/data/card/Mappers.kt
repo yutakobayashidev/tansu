@@ -1,6 +1,7 @@
 package dev.yutakobayashi.tansu.data.card
 
 import dev.yutakobayashi.tansu.domain.Analysis
+import dev.yutakobayashi.tansu.domain.AnalysisProvenance
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.Card
@@ -59,12 +60,17 @@ internal fun CandidateEntity.toDomain() = Candidate(
     },
 )
 
-internal fun Card.toEntity(sourceImage: ContentHash) = CardEntity(
+internal fun Card.toEntity(sourceImage: ContentHash, provenance: ProvenanceColumns? = null) = CardEntity(
   uid = uid.toString(),
   sourceImage = sourceImage.value,
   fn = fn.value,
   details = details.toColumns(),
+  provenance = provenance,
 )
+
+internal fun AnalysisProvenance.toColumns() = ProvenanceColumns(model, promptVersion, analyzedAtMillis)
+
+internal fun ProvenanceColumns.toDomain() = AnalysisProvenance(model, promptVersion, analyzedAt)
 
 internal fun CardEntity.toDomain(): Card = Card.of(
   uid = Uid(UUID.fromString(uid)),
@@ -76,6 +82,7 @@ internal fun SavedCardRow.toDomain() = SavedCard(
   card = card.toDomain(),
   sourceImage = ContentHash(card.sourceImage),
   readCandidateCount = candidateCount,
+  provenance = card.provenance?.toDomain(),
 )
 
 private fun CardDetails.toColumns() = DetailsColumns(
