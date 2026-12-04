@@ -10,6 +10,8 @@ package dev.yutakobayashi.tansu.domain
  * @property tel 携帯・FAX と示されていない電話番号。vCard では `TEL;TYPE=work,voice`（ADR 0010）。
  * @property telCell 携帯と示された電話番号。vCard では `TEL;TYPE=cell`。
  * @property fax FAX と示された番号。vCard では `TEL;TYPE=work,fax`。
+ * @property url 印字されたウェブサイトの URL。複数持てる（ADR 0011）。
+ * @property social 印字された SNS のアカウント（ADR 0011）。
  */
 data class CardDetails(
   val fnAlt: PropertyValue? = null,
@@ -22,7 +24,8 @@ data class CardDetails(
   val fax: List<PropertyValue> = emptyList(),
   val email: List<PropertyValue> = emptyList(),
   val adr: PropertyValue? = null,
-  val url: PropertyValue? = null,
+  val url: List<PropertyValue> = emptyList(),
+  val social: List<SocialProfile> = emptyList(),
   val note: PropertyValue? = null,
 ) {
   companion object {
@@ -40,7 +43,8 @@ data class CardDetails(
       fax: List<String?> = emptyList(),
       email: List<String?> = emptyList(),
       adr: String? = null,
-      url: String? = null,
+      url: List<String?> = emptyList(),
+      social: List<SocialProfile> = emptyList(),
       note: String? = null,
     ): CardDetails = CardDetails(
       fnAlt = PropertyValue.of(fnAlt),
@@ -53,7 +57,8 @@ data class CardDetails(
       fax = PropertyValue.listOf(fax),
       email = PropertyValue.listOf(email),
       adr = PropertyValue.of(adr),
-      url = PropertyValue.of(url),
+      url = PropertyValue.listOf(url),
+      social = social,
       note = PropertyValue.of(note),
     )
   }

@@ -12,6 +12,10 @@ EMAIL:taro.yamada@example.co.jp
 ADR:;;〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F;
  ;;;
 URL:https://www.example.co.jp/
+SOCIALPROFILE;SERVICE-TYPE=X;VALUE=text:@taro_sample
+URL:https://x.com/taro_sample
+SOCIALPROFILE:https://social.example/@taro
+URL:https://social.example/@taro
 PHOTO:data:image/jpeg;base64,anBlZzo1MTI6ODU6aW1hZ2UgQTogb25lIGNhcmQ=
 END:VCARD
 BEGIN:VCARD

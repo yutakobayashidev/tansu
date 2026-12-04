@@ -12,6 +12,7 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.SavedCard
 import dev.yutakobayashi.tansu.domain.SourceImage
 import dev.yutakobayashi.tansu.domain.Uid
+import dev.yutakobayashi.tansu.domain.SocialProfile
 import java.util.UUID
 
 internal fun SourceImage.toEntity() = SourceImageEntity(contentHash.value, copiedFile.value)
@@ -78,7 +79,9 @@ private fun CardDetails.toColumns() = DetailsColumns(
   fax = fax.map { it.value },
   email = email.map { it.value },
   adr = adr?.value,
-  url = url?.value,
+  legacyUrl = null,
+  urls = url.map { it.value },
+  social = social.map { StoredSocialProfile(it.service?.value, it.value.value) },
   note = note?.value,
 )
 
@@ -93,6 +96,8 @@ private fun DetailsColumns.toDomain() = CardDetails.fromRaw(
   fax = fax,
   email = email,
   adr = adr,
-  url = url,
+  // 版 6 より前に保存した名刺は、`url` 列の 1 つだけを持つ。
+  url = urls.ifEmpty { listOfNotNull(legacyUrl) },
+  social = social.mapNotNull { SocialProfile.of(it.service, it.value) },
   note = note,
 )

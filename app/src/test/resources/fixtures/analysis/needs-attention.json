@@ -12,7 +12,8 @@
       "fax": [],
       "email": [],
       "adr": null,
-      "url": null,
+      "url": [],
+      "social": [],
       "note": null
     },
     {
@@ -27,7 +28,8 @@
       "fax": [],
       "email": ["ichiro.suzuki@@example"],
       "adr": null,
-      "url": null,
+      "url": [],
+      "social": [],
       "note": " "
     }
   ]

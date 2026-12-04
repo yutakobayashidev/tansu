@@ -94,6 +94,8 @@ internal data class CardEntity(
  *
  * [fnAlt] はバージョン 4 で加えた列で、それより前に保存した行では `NULL` になる。
  * [orgUnit]・[telCell]・[fax] はバージョン 5 で加えた列（ADR 0010）。それより前の行では `NULL` と空の配列になる。
+ * [urls]・[social] はバージョン 6 で加えた列（ADR 0011）。URL を 1 つだけ持っていた [legacyUrl]（`url` 列）は
+ * 読むだけにし、新しい行では `NULL` を書く。
  */
 internal data class DetailsColumns(
   @ColumnInfo(name = "fn_alt") val fnAlt: String?,
@@ -106,9 +108,15 @@ internal data class DetailsColumns(
   @ColumnInfo(defaultValue = "[]") val fax: List<String>,
   val email: List<String>,
   val adr: String?,
-  val url: String?,
+  @ColumnInfo(name = "url") val legacyUrl: String?,
+  @ColumnInfo(defaultValue = "[]") val urls: List<String>,
+  @ColumnInfo(defaultValue = "[]") val social: List<StoredSocialProfile>,
   val note: String?,
 )
+
+/** SNS のアカウント。[DetailsColumns.social] に JSON 配列で収める。 */
+@kotlinx.serialization.Serializable
+internal data class StoredSocialProfile(val service: String? = null, val value: String)
 
 /** 保存済みの名刺と、取り込み元の解析が返した候補の件数。 */
 internal data class SavedCardRow(

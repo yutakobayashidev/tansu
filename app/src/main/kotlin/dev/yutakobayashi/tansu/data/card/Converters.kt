@@ -9,4 +9,10 @@ internal class Converters {
 
   @TypeConverter
   fun toStringList(json: String): List<String> = Json.decodeFromString(json)
+
+  @TypeConverter
+  fun fromSocialProfiles(values: List<StoredSocialProfile>): String = Json.encodeToString(values)
+
+  @TypeConverter
+  fun toSocialProfiles(json: String): List<StoredSocialProfile> = Json.decodeFromString(json)
 }

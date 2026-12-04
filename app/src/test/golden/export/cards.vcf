@@ -12,6 +12,10 @@ EMAIL:taro.yamada@example.co.jp
 ADR:;;〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F;
  ;;;
 URL:https://www.example.co.jp/
+SOCIALPROFILE;SERVICE-TYPE=X;VALUE=text:@taro_sample
+URL:https://x.com/taro_sample
+SOCIALPROFILE:https://social.example/@taro
+URL:https://social.example/@taro
 END:VCARD
 BEGIN:VCARD
 VERSION:4.0
@@ -24,6 +28,10 @@ TEL;TYPE=work,voice:+1 555-0100
 EMAIL:jane.doe@example.com
 ADR:;;100 Example Street\, Suite 200\, Springfield\, ZZ 00000\, USA;;;;
 URL:https://www.example.com/
+SOCIALPROFILE;SERVICE-TYPE=LinkedIn:https://www.linkedin.com/in/jane-doe-ex
+ ample
+URL:https://www.linkedin.com/in/jane-doe-example
+NOTE:@janedoe
 END:VCARD
 BEGIN:VCARD
 VERSION:4.0

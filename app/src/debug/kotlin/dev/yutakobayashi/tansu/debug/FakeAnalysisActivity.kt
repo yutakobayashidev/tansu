@@ -92,7 +92,8 @@ class FakeAnalysisActivity : ComponentActivity() {
         fax = emptyList(),
         email = email,
         adr = null,
-        url = null,
+        url = emptyList(),
+        social = emptyList(),
         note = null,
       )
 

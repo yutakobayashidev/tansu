@@ -31,6 +31,7 @@ internal object ExportFixtures {
           email = read.email,
           adr = read.adr,
           url = read.url,
+          social = read.social.mapNotNull { dev.yutakobayashi.tansu.domain.SocialProfile.of(it.service, it.value) },
           note = read.note,
         ),
     )
@@ -46,7 +47,7 @@ internal object ExportFixtures {
       details =
         CardDetails.fromRaw(
           note = "a" + "名刺の裏面に記載された長いメモ。".repeat(8),
-          url = "https://example.com/path?a=1,b=2;c=3",
+          url = listOf("https://example.com/path?a=1,b=2;c=3"),
         ),
     )
 }

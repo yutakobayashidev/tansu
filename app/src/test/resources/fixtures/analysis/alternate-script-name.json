@@ -12,7 +12,8 @@
       "fax": [],
       "email": ["hanako.kensho@example.jp"],
       "adr": null,
-      "url": null,
+      "url": [],
+      "social": [],
       "note": null
     }
   ]

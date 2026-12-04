@@ -105,6 +105,31 @@ class TansuDatabaseMigrationTest {
     assertEquals(emptyList<String>(), details.fax.map { it.value })
   }
 
+  /** ADR 0011: URL を 1 つだけ持っていた版 5 の名刺は、その URL を 1 件目として読み、SNS は空になる。 */
+  @Test
+  fun cardsSavedInVersion5KeepTheirSingleUrl() = runTest {
+    createDatabase(version = 5) { db ->
+      db.insertOrThrow("source_image", null, ContentValues().apply {
+        put("content_hash", HASH)
+        put("copied_file", HASH)
+      })
+      db.insertOrThrow("card", null, emptyDetails().apply {
+        put("uid", UID)
+        put("source_image", HASH)
+        put("fn", "山田 太郎")
+        put("url", "https://www.example.co.jp/")
+        put("tel_cell", "[]")
+        put("fax", "[]")
+      })
+    }
+
+    val dao = TansuDatabase.build(context, DATABASE).also { database = it }.cardDao()
+
+    val details = dao.savedCards().single().toDomain().card.details
+    assertEquals(listOf("https://www.example.co.jp/"), details.url.map { it.value })
+    assertEquals(emptyList<Any>(), details.social)
+  }
+
   /** [version] の schema の表と索引を作り、Room が記録する版と識別ハッシュを書いてから [seed] で行を入れる。 */
   private fun createDatabase(version: Int, seed: (SQLiteDatabase) -> Unit) {
     val schema = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject.getValue("database").jsonObject
