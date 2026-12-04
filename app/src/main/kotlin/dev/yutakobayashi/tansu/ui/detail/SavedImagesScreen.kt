@@ -55,6 +55,7 @@ import dev.yutakobayashi.tansu.domain.CopiedFileRef
 import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.SourceImage
 import dev.yutakobayashi.tansu.domain.Uid
+import dev.yutakobayashi.tansu.ui.common.registeredDate
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import java.io.File
 import java.util.UUID
@@ -225,7 +226,10 @@ private fun SavedImageRow(index: Int, item: SavedImageItem, onClick: () -> Unit,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
-        stringResource(R.string.saved_images_count, cards.size),
+        // 登録日は、この画像の名刺のうち、いちばん早く保存したもの。
+        item.saved.registeredAt.values.minOrNull()?.let {
+          stringResource(R.string.saved_images_count_registered, cards.size, registeredDate(it))
+        } ?: stringResource(R.string.saved_images_count, cards.size),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

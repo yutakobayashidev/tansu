@@ -119,6 +119,8 @@
     <string name="saved_images_title">保存済みの名刺画像</string>
     <string name="saved_images_empty">名刺を保存した画像はまだありません。フォルダの画像を解析して保存すると、ここに並びます。</string>
     <string name="saved_images_count">名刺 %1$d 件</string>
+    <string name="saved_images_count_registered">名刺 %1$d 件・%2$s 登録</string>
+    <string name="property_registered">登録日</string>
 
     <string name="detail_title">画像詳細</string>
     <string name="detail_share">共有</string>

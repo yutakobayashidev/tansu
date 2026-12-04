@@ -39,6 +39,9 @@ class CardRepositoryTest {
 
   private lateinit var repository: CardRepository
 
+  /** リポジトリに渡す今の時刻。 */
+  private var clock = 1_000L
+
   @Before
   fun setUp() {
     context.deleteDatabase(DATABASE)
@@ -713,6 +716,33 @@ class CardRepositoryTest {
   }
 
   @Test
+  fun cardKeepsTheTimeItWasFirstSavedThroughReanalysis() = runTest {
+    val (hash, saved) = saveCards(IMAGE, "山田 太郎")
+    clock = 2_000L
+    repository.startAnalysis(hash, again = true)
+    val candidate = candidate(hash, "山田 太郎")
+    repository.recordReadResult(hash, listOf(candidate, candidate(hash, "佐藤 花子")))
+    val again = listOf("山田 太郎", "佐藤 花子").map { (candidate(hash, it).confirm() as ConfirmationResult.Confirmed).card }
+
+    repository.completeReview(hash, again)
+
+    val registered = repository.savedCards().associate { it.card.fn.value to it.registeredAtMillis }
+    assertEquals(mapOf("山田 太郎" to 1_000L, "佐藤 花子" to 2_000L), registered)
+    assertEquals(1_000L, repository.registeredAt(hash).getValue(saved[0].uid))
+  }
+
+  @Test
+  fun mergedCardKeepsTheEarlierTimeOfTheTwo() = runTest {
+    val (_, absorbed) = saveCards(IMAGE, "山田 太郎")
+    clock = 2_000L
+    val (_, kept) = saveCards(OTHER_IMAGE, "山田 太郎")
+
+    repository.mergeCards(kept[0], absorbed[0].uid)
+
+    assertEquals(1_000L, repository.savedCards().single().registeredAtMillis)
+  }
+
+  @Test
   fun keptSeparatePairsSurviveARestart() = runTest {
     val (_, a) = saveCards(IMAGE, "山田 太郎")
     val (_, b) = saveCards(OTHER_IMAGE, "山田 太郎")
@@ -763,6 +793,7 @@ class CardRepositoryTest {
       SourceImageFiles(imageDirectory),
       SharedImageFiles(sharedDirectory),
       Dispatchers.Unconfined,
+      now = { clock },
     )
   }
 

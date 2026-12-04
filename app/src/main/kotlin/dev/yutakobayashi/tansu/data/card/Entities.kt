@@ -120,6 +120,10 @@ internal data class CardEntity(
    * `analysis` とは別に持つ。記録する前に保存した名刺では `null`。
    */
   @Embedded val provenance: ProvenanceColumns? = null,
+  /**
+   * この名刺を最初に保存した時刻（エポックからのミリ秒）。解析し直しても、ほかの名刺をまとめても変えない。
+   */
+  @ColumnInfo(name = "created_at") val createdAt: Long? = null,
 )
 
 /** `FN` 以外の項目。複数の値を持てる項目は、JSON 配列で 1 列に収める。 */
