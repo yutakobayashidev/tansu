@@ -22,6 +22,13 @@ class SiwcTokenClientTest {
   }
 
   @Test
+  fun `Bearer 以外の種類のトークンは使わない（RFC 6749 7_1）`() {
+    assertEquals("a", SiwcTokenClient.parseSuccess("""{"access_token":"a","token_type":"bearer"}""")?.accessToken)
+    assertNull(SiwcTokenClient.parseSuccess("""{"access_token":"a","token_type":"mac"}"""))
+    assertNull(SiwcTokenClient.parseSuccess("""{"access_token":"a"}"""))
+  }
+
+  @Test
   fun `接続できなければ通信エラーにし、例外を知らせる`() {
     val server = MockWebServer().apply { start() }
     val tokenUrl = server.url("/oauth/token").toString()

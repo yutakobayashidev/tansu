@@ -119,6 +119,8 @@ class SiwcTokenClient(
     internal fun parseSuccess(text: String?): TokenResponse? {
       val obj = parseObject(text) ?: return null
       val accessToken = obj.string("access_token")?.takeIf { it.isNotEmpty() } ?: return null
+      // 理解できない種類のトークンは使わない（RFC 6749 7.1）。`token_type` は必須で、大文字と小文字を区別しない（同 5.1）。
+      if (!obj.string("token_type").equals("Bearer", ignoreCase = true)) return null
       return TokenResponse(
         accessToken = accessToken,
         refreshToken = obj.string("refresh_token")?.takeIf { it.isNotEmpty() },

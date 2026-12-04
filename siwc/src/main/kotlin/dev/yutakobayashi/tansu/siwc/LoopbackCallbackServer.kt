@@ -32,12 +32,17 @@ class LoopbackCallbackServer private constructor(private val socket: ServerSocke
     get() = "http://$HOST:$port$CALLBACK_PATH"
 
   /**
-   * [CALLBACK_PATH] への最初の GET を待ち、そのクエリを返す。返した後はサーバーを閉じる。
+   * [CALLBACK_PATH] への GET のうち、`state` が [expectedState] と一致する最初のものを待ち、そのクエリを返す。
+   * 返した後はサーバーを閉じる。[expectedState] が `null` なら `state` を見ない。
    *
-   * ほかのパス（ブラウザが送る `/favicon.ico` など）には 404 を返して待ち続ける。
+   * ほかのパス（ブラウザが送る `/favicon.ico` など）には 404 を、読めないクエリと `state` の違う
+   * リクエストには 400 を返して待ち続ける。
    * 呼び出し元のコルーチンがキャンセルされたらソケットを閉じて抜ける。
    */
-  suspend fun receive(ioDispatcher: CoroutineDispatcher = Dispatchers.IO): Map<String, String> =
+  suspend fun receive(
+    expectedState: String? = null,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  ): Map<String, String> =
     coroutineScope {
       val closer = launch {
         try {
@@ -47,7 +52,7 @@ class LoopbackCallbackServer private constructor(private val socket: ServerSocke
         }
       }
       try {
-        withContext(ioDispatcher) { acceptUntilCallback() }
+        withContext(ioDispatcher) { acceptUntilCallback(expectedState) }
       } catch (e: SocketException) {
         // キャンセルでソケットを閉じたときの例外は、キャンセルとして伝える。
         currentCoroutineContext().ensureActive()
@@ -62,13 +67,13 @@ class LoopbackCallbackServer private constructor(private val socket: ServerSocke
     socket.close()
   }
 
-  private fun acceptUntilCallback(): Map<String, String> {
+  private fun acceptUntilCallback(expectedState: String?): Map<String, String> {
     while (true) {
-      socket.accept().use { client -> handle(client)?.let { return it } }
+      socket.accept().use { client -> handle(client, expectedState)?.let { return it } }
     }
   }
 
-  private fun handle(client: Socket): Map<String, String>? {
+  private fun handle(client: Socket, expectedState: String?): Map<String, String>? {
     client.soTimeout = READ_TIMEOUT_MILLIS
     val target =
       try {
@@ -83,8 +88,20 @@ class LoopbackCallbackServer private constructor(private val socket: ServerSocke
       respond(client, 404, "Not Found", NOT_FOUND_HTML)
       return null
     }
+    // 読めないクエリと、`state` の違うリクエストは、この認可のコールバックではない。
+    // 同じ端末のほかのアプリも 127.0.0.1 に送れるので、それで待ち受けを終わらせない。
+    val query =
+      try {
+        parseQuery(target.substringAfter('?', ""))
+      } catch (_: IllegalArgumentException) {
+        null
+      }
+    if (query == null || (expectedState != null && query["state"] != expectedState)) {
+      respond(client, 400, "Bad Request", BAD_REQUEST_HTML)
+      return null
+    }
     respond(client, 200, "OK", DONE_HTML)
-    return parseQuery(target.substringAfter('?', ""))
+    return query
   }
 
   /** リクエスト行が `GET <target> HTTP/1.x` なら target を返す。ヘッダーは読み捨てる。 */
@@ -128,6 +145,7 @@ class LoopbackCallbackServer private constructor(private val socket: ServerSocke
       "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">" +
         "<title>tansu</title><p>サインインの処理を続けています。tansu に戻ってください。</p>"
     private const val NOT_FOUND_HTML = "<!doctype html><title>404</title>"
+    private const val BAD_REQUEST_HTML = "<!doctype html><title>400</title>"
 
     /** 空いているポートで待ち受けを始める。認可 URL を開く前に呼ぶ。 */
     fun open(): LoopbackCallbackServer =

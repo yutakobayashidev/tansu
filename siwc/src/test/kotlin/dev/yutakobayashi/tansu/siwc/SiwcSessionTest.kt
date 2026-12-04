@@ -33,7 +33,7 @@ class SiwcSessionTest {
     oidcServer.shutdown()
   }
 
-  private fun session(): SiwcSession {
+  private fun session(callbackTimeoutMillis: Long = 5_000): SiwcSession {
     val endpoints =
       SiwcEndpoints(
         authorizeUrl = "https://auth.invalid/authorize",
@@ -45,7 +45,7 @@ class SiwcSessionTest {
       tokenClient = SiwcTokenClient(endpoints),
       endpoints = endpoints,
       clock = { now },
-      callbackTimeoutMillis = 5_000,
+      callbackTimeoutMillis = callbackTimeoutMillis,
     )
   }
 
@@ -173,15 +173,16 @@ class SiwcSessionTest {
   }
 
   @Test
-  fun `state が一致しなければ交換せずに失敗する`() = runBlocking {
-    val session = session()
+  fun `state が一致しないコールバックは受け取らず、交換しない`() = runBlocking {
+    val session = session(callbackTimeoutMillis = 500)
 
     val result =
       session.signIn(
         browserRedirectingWith { mapOf("code" to "auth-code", "state" to "forged", "client_id" to ISSUED_CLIENT_ID) }
       )
 
-    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.StateMismatch), result)
+    // 偽のコールバックで待ち受けを終えない。正しいコールバックが来なければ時間切れになる。
+    assertEquals(SiwcSignInResult.Failure(SiwcSignInError.TimedOut), result)
     assertEquals(0, tokenServer.requestCount)
     assertNoRegistration()
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
@@ -199,6 +200,11 @@ class SiwcSessionTest {
     assertEquals(SiwcSignInResult.Failure(SiwcSignInError.InvalidGrant), result)
     assertNoRegistration()
     assertEquals(SiwcAuthState.SignedOut, session.state.value)
+
+    // 公式 Sign in の 3: やり直しの認可は、この試行で発行された client_id で始める。
+    assertEquals(SiwcSignInResult.Success, session.signIn(approved(clientId = null)))
+    assertEquals(listOf(Siwc.DYNAMIC_CLIENT_ID, ISSUED_CLIENT_ID), authorizeQueries.map { it["client_id"] })
+    assertEquals(ISSUED_CLIENT_ID, selected().clientId)
   }
 
   @Test
@@ -220,13 +226,12 @@ class SiwcSessionTest {
   }
 
   @Test
-  fun `トークン応答に scope が無ければコールバックの scope で判定する`() = runBlocking {
+  fun `トークン応答に scope が無ければ、コールバックの scope は使わずプランを使わない状態にする`() = runBlocking {
     val result =
-      session()
-        .signIn(approved(scope = "openid profile", tokenBody = { tokenJson(scope = null, idToken = idToken(it)) }))
+      session().signIn(approved(scope = GRANTED_SCOPE, tokenBody = { tokenJson(scope = null, idToken = idToken(it)) }))
 
     assertEquals(SiwcSignInResult.PlanUsageDeclined, result)
-    assertEquals("openid profile", selected().tokens!!.scope)
+    assertNull(selected().tokens!!.scope)
   }
 
   @Test
@@ -582,6 +587,38 @@ class SiwcSessionTest {
     assertEquals(AccessTokenResult.PlanUsageDisabled, session.accessToken())
     assertEquals("openid", selected().tokens!!.scope)
     assertEquals(SiwcAuthState.PlanUsageDisabled, session.state.value)
+  }
+
+  @Test
+  fun `更新が使えないトークン以外の理由で拒否されたら、保存済みのトークンを残す`() = runBlocking {
+    // 公式 Errors and recovery: 一時的な失敗や `invalid_client` で資格情報を消さない。
+    for (response in
+      listOf(
+        MockResponse().setResponseCode(429).setBody("""{"error":"rate_limit_exceeded"}"""),
+        MockResponse().setResponseCode(401).setBody("""{"error":"invalid_client"}"""),
+        MockResponse().setResponseCode(400).setBody("<html>"),
+      )) {
+      val before = signedIn(expiresAt = now - 1)
+      store.stored = before
+      tokenServer.enqueue(response)
+      val session = session()
+
+      assertEquals(AccessTokenResult.TemporarilyUnavailable, session.accessToken())
+      assertEquals(before, store.stored)
+      assertEquals(SiwcAuthState.SignedIn, session.state.value)
+    }
+  }
+
+  @Test
+  fun `更新が refresh_token_reused などで拒否されたら再サインインを促す状態にする`() = runBlocking {
+    for (code in
+      listOf("invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused")) {
+      store.stored = signedIn(expiresAt = now - 1)
+      tokenServer.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"code":"$code"}}"""))
+
+      assertEquals(code, AccessTokenResult.ReauthRequired, session().accessToken())
+      assertNull(code, selected().tokens)
+    }
   }
 
   @Test
