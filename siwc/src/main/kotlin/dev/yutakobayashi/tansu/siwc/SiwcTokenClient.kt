@@ -46,6 +46,7 @@ sealed interface TokenResult {
 class SiwcTokenClient(
   private val endpoints: SiwcEndpoints = SiwcEndpoints.Default,
   private val timeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+  private val diagnostics: SiwcNetworkDiagnostics = SiwcNetworkDiagnostics.Log,
 ) {
 
   fun exchangeCode(clientId: String, code: String, codeVerifier: String, redirectUri: String): TokenResult =
@@ -76,7 +77,8 @@ class SiwcTokenClient(
     val connection =
       try {
         URL(endpoints.tokenUrl).openConnection() as HttpURLConnection
-      } catch (_: IOException) {
+      } catch (e: IOException) {
+        diagnostics.failed(TOKEN_REQUEST, e)
         return TokenResult.NetworkError
       }
     return try {
@@ -100,7 +102,8 @@ class SiwcTokenClient(
         in 400..499 -> TokenResult.Rejected(status, parseError(text))
         else -> TokenResult.ServerError(status)
       }
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+      diagnostics.failed(TOKEN_REQUEST, e)
       TokenResult.NetworkError
     } finally {
       connection.disconnect()
@@ -109,6 +112,7 @@ class SiwcTokenClient(
 
   companion object {
     const val DEFAULT_TIMEOUT_MILLIS = 15_000
+    private const val TOKEN_REQUEST = "token request"
 
     private val json = Json { ignoreUnknownKeys = true }
 

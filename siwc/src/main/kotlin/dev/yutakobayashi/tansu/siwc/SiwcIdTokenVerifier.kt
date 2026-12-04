@@ -85,6 +85,7 @@ sealed interface IdTokenVerification {
 class SiwcIdTokenVerifier(
   private val discoveryUrl: String = SiwcEndpoints.Default.discoveryUrl,
   private val timeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+  private val diagnostics: SiwcNetworkDiagnostics = SiwcNetworkDiagnostics.Log,
 ) {
 
   /** ブロッキングで通信する。IO 用のスレッドから呼ぶ。 */
@@ -122,7 +123,8 @@ class SiwcIdTokenVerifier(
     val connection =
       try {
         URL(url).openConnection() as HttpURLConnection
-      } catch (_: IOException) {
+      } catch (e: IOException) {
+        diagnostics.failed(KEY_REQUEST, e)
         return Fetched.Failed(null)
       } catch (_: IllegalArgumentException) {
         return Fetched.Failed(HttpURLConnection.HTTP_OK)
@@ -138,7 +140,8 @@ class SiwcIdTokenVerifier(
       if (status !in 200..299) return Fetched.Failed(status)
       val text = connection.inputStream.use(::readLimited) ?: return Fetched.Failed(status)
       parseObject(text)?.let(Fetched::Body) ?: Fetched.Failed(status)
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+      diagnostics.failed(KEY_REQUEST, e)
       Fetched.Failed(null)
     } finally {
       connection.disconnect()
@@ -193,6 +196,7 @@ class SiwcIdTokenVerifier(
     /** `exp`・`iat`・`nbf` の判定で許す時計のずれ。公式の例と同じ 5 秒。 */
     const val CLOCK_SKEW_SECONDS = 5L
 
+    private const val KEY_REQUEST = "ID token discovery or JWKS request"
     private const val ALGORITHM = "RS256"
     private const val MAX_BODY_BYTES = 1 shl 20
     private const val MIN_MODULUS_BITS = 2048
