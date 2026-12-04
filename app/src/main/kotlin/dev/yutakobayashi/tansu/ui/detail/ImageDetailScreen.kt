@@ -66,6 +66,7 @@ import dev.yutakobayashi.tansu.domain.Uid
 import dev.yutakobayashi.tansu.ui.common.DeleteImageAction
 import dev.yutakobayashi.tansu.ui.common.canCaptureBack
 import dev.yutakobayashi.tansu.ui.common.failureMessage
+import dev.yutakobayashi.tansu.ui.common.registeredDate
 import dev.yutakobayashi.tansu.ui.common.rememberBackCapture
 import dev.yutakobayashi.tansu.ui.review.PropertyRow
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
@@ -256,6 +257,7 @@ private fun Loaded(
       SavedCardItem(
         index = index,
         card = card,
+        registeredAt = state.registeredAt[card.uid],
         enabled = !state.isBusy,
         onDelete = { confirming = card.uid.toString() },
       )
@@ -330,7 +332,7 @@ private fun FullScreenImage(file: File, loadImage: CopiedImageLoader, onDismiss:
 }
 
 @Composable
-private fun SavedCardItem(index: Int, card: Card, enabled: Boolean, onDelete: () -> Unit) {
+private fun SavedCardItem(index: Int, card: Card, registeredAt: Long?, enabled: Boolean, onDelete: () -> Unit) {
   Card(Modifier.fillMaxWidth().testTag(ImageDetailTestTags.card(index))) {
     Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       PropertyRow(stringResource(R.string.property_fn), card.fn.value)
@@ -354,6 +356,7 @@ private fun SavedCardItem(index: Int, card: Card, enabled: Boolean, onDelete: ()
         )
       }
       details.note?.let { PropertyRow(stringResource(R.string.property_note), it.value) }
+      registeredAt?.let { PropertyRow(stringResource(R.string.property_registered), registeredDate(it)) }
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = onDelete, enabled = enabled, modifier = Modifier.testTag(ImageDetailTestTags.delete(index))) {
           Text(stringResource(R.string.detail_delete), color = if (enabled) MaterialTheme.colorScheme.error else Color.Unspecified)

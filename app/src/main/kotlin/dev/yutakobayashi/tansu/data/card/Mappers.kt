@@ -60,12 +60,17 @@ internal fun CandidateEntity.toDomain() = Candidate(
     },
 )
 
-internal fun Card.toEntity(sourceImage: ContentHash, provenance: ProvenanceColumns? = null) = CardEntity(
+internal fun Card.toEntity(
+  sourceImage: ContentHash,
+  provenance: ProvenanceColumns? = null,
+  createdAt: Long? = null,
+) = CardEntity(
   uid = uid.toString(),
   sourceImage = sourceImage.value,
   fn = fn.value,
   details = details.toColumns(),
   provenance = provenance,
+  createdAt = createdAt,
 )
 
 internal fun AnalysisProvenance.toColumns() = ProvenanceColumns(model, promptVersion, analyzedAtMillis)
@@ -83,6 +88,7 @@ internal fun SavedCardRow.toDomain() = SavedCard(
   sourceImage = ContentHash(card.sourceImage),
   readCandidateCount = candidateCount,
   provenance = card.provenance?.toDomain(),
+  registeredAtMillis = card.createdAt,
 )
 
 private fun CardDetails.toColumns() = DetailsColumns(

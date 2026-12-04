@@ -1,10 +1,12 @@
 package dev.yutakobayashi.tansu.data.card
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.AutoMigrationSpec
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.yutakobayashi.tansu.data.contacts.ContactSyncDao
 import dev.yutakobayashi.tansu.data.contacts.ContactSyncEntity
@@ -24,10 +26,20 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     KeptSeparateEntity::class,
   ],
   // 版 13 を最初の版として扱う。それより前の版からの移行は持たない。表を変えるときは、ここから移行を足す。
-  version = 13,
+  version = 14,
+  autoMigrations = [
+    // 名刺を最初に保存した時刻（`created_at`）の列を足す。既存の名刺は、解析した時刻を引き継ぐ。
+    AutoMigration(from = 13, to = 14, spec = TansuDatabase.RegisteredAtFromAnalysis::class),
+  ],
 )
 @TypeConverters(Converters::class)
 abstract class TansuDatabase : RoomDatabase() {
+  class RegisteredAtFromAnalysis : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+      db.execSQL("UPDATE card SET created_at = analyzed_at")
+    }
+  }
+
   internal abstract fun cardDao(): CardDao
 
   internal abstract fun folderImageHashDao(): FolderImageHashDao

@@ -42,6 +42,8 @@ class CardRepository(
   private val files: SourceImageFiles,
   private val sharedImages: SharedImageFiles,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  /** 今の時刻（エポックからのミリ秒）。名刺を最初に保存した時刻に使う。 */
+  private val now: () -> Long = System::currentTimeMillis,
 ) {
   private val dao = database.cardDao()
   private val mutex = Mutex()
@@ -206,7 +208,11 @@ class CardRepository(
       val provenance = dao.analysis(sourceImage.value)?.provenance
       transition(sourceImage, from = listOf(AWAITING_REVIEW), to = COMPLETED)
       dao.deleteCandidates(sourceImage.value)
-      val previous = dao.cards(sourceImage.value).map { it.toDomain() }
+      val previousRows = dao.cards(sourceImage.value)
+      val previous = previousRows.map { it.toDomain() }
+      // 解析し直して同じ UID を引き継ぐ名刺は、最初に保存した時刻も引き継ぐ。
+      val createdAt = previousRows.associate { it.uid to it.createdAt }
+      val savedAt = now()
       // 置き換わる名刺にまとめてつないでいた画像（ADR 0019）。同じ UID が残る名刺には、つなぎ直す。
       val links = previous.associate { it.uid to dao.mergedImages(it.uid.toString()) }
       var unlinked = emptyList<String>()
@@ -217,7 +223,12 @@ class CardRepository(
           dao.setCandidateCount(sourceImage.value, reviewed)
         }
         val saved = cards.keepingUidsOf(previous)
-        dao.insertCards(saved.map { it.toEntity(sourceImage, provenance) })
+        dao.insertCards(
+          saved.map { card ->
+            val uid = card.uid.toString()
+            card.toEntity(sourceImage, provenance, if (uid in createdAt) createdAt[uid] else savedAt)
+          }
+        )
         // 解析し直した名刺は、前の名刺の UID を引き継ぐことがある。「別人」の組も、保存した UID で覚える。
         cards.zip(saved).forEach { (before, after) -> storedUids[before.uid] = after.uid }
         val kept = saved.mapTo(HashSet()) { it.uid }
@@ -233,7 +244,7 @@ class CardRepository(
       for (merged in merges) {
         val existing = checkNotNull(dao.card(merged.uid.toString())) { "Card ${merged.uid} to merge into is missing" }
         // 由来は、残す名刺の名刺画像を解析したときのものを保つ。
-        dao.updateCard(merged.toEntity(ContentHash(existing.sourceImage), existing.provenance))
+        dao.updateCard(merged.toEntity(ContentHash(existing.sourceImage), existing.provenance, existing.createdAt))
         if (existing.sourceImage != sourceImage.value) {
           dao.insertMergedImages(listOf(CardMergedImageEntity(merged.uid.toString(), sourceImage.value)))
         }
@@ -255,10 +266,12 @@ class CardRepository(
   suspend fun savedImages(): List<SavedImage> = withContext(ioDispatcher) {
     database.withTransaction {
       dao.sourceImagesWithCards().map { image ->
+        val cards = dao.cards(image.contentHash)
         SavedImage(
           image.toDomain(),
-          dao.cards(image.contentHash).map { it.toDomain() },
+          cards.map { it.toDomain() },
           back = dao.backOf(image.contentHash)?.let { dao.sourceImage(it) }?.toDomain(),
+          registeredAt = cards.mapNotNull { row -> row.createdAt?.let { Uid(UUID.fromString(row.uid)) to it } }.toMap(),
         )
       }
     }
@@ -332,7 +345,9 @@ class CardRepository(
       val images = (listOf(gone.sourceImage) + dao.mergedImages(absorbed.toString())).distinct() - survivor.sourceImage
       dao.insertMergedImages(images.map { CardMergedImageEntity(merged.uid.toString(), it) })
       check(dao.deleteCardByUid(absorbed.toString()) == 1)
-      dao.updateCard(merged.toEntity(ContentHash(survivor.sourceImage), survivor.provenance))
+      // 同じ人を最初に保存した時刻として、古いほうを残す。
+      val createdAt = listOfNotNull(survivor.createdAt, gone.createdAt).minOrNull()
+      dao.updateCard(merged.toEntity(ContentHash(survivor.sourceImage), survivor.provenance, createdAt))
     }
     _revision.update { it + 1 }
   }
@@ -364,6 +379,11 @@ class CardRepository(
         .filter { merged -> dao.cardCount(merged) == 0 && dao.imagesMergedInto(merged).all { it == sourceImage.value } }
         .map(::ContentHash)
     }
+  }
+
+  /** 名刺画像 [sourceImage] の名刺を最初に保存した時刻（エポックからのミリ秒）。分からない名刺は載らない。 */
+  suspend fun registeredAt(sourceImage: ContentHash): Map<Uid, Long> = withContext(ioDispatcher) {
+    dao.cards(sourceImage.value).mapNotNull { row -> row.createdAt?.let { Uid(UUID.fromString(row.uid)) to it } }.toMap()
   }
 
   /** 利用者が「別人」と答えた名刺の組（ADR 0019）。 */
@@ -525,4 +545,10 @@ enum class CardDeletionOutcome {
  *
  * [back] は両面の名刺（ADR 0014）の裏の名刺画像で、片面なら `null`。[image] が表になる。
  */
-data class SavedImage(val image: SourceImage, val cards: List<Card>, val back: SourceImage? = null)
+data class SavedImage(
+  val image: SourceImage,
+  val cards: List<Card>,
+  val back: SourceImage? = null,
+  /** 名刺を最初に保存した時刻（エポックからのミリ秒）。分からない名刺は載らない。 */
+  val registeredAt: Map<Uid, Long> = emptyMap(),
+)
