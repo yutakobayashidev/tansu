@@ -57,14 +57,24 @@ object QrOverlay {
     val details = candidate.details
     // `FN` の無い QR（MECARD など）の `N` は、候補に氏名が無いときだけ氏名に使う。並べ方を決められないため。
     val fnFromN = if (fn == null && candidate.fn == null) nameFromN else null
-    val values = values() + listOfNotNull(fnFromN?.let { QrValue(CardField.Fn, it) })
+    // QR の氏名が別表記（`fn_alt`）の側に一致したら、QR の氏名は別表記として扱う。
+    // 主表記の `FN` と、それに対応する `N` を QR の別表記で上書きしない（ADR 0008）。
+    val matchesAlt =
+      candidate.fn?.let { QrContact.nameKey(it.value) in nameKeys } != true &&
+        details.fnAlt?.let { QrContact.nameKey(it.value) in nameKeys } == true
+    val values =
+      if (matchesAlt) {
+        values().filterTo(HashSet()) { it.field != CardField.Fn && it.field != CardField.N }
+      } else {
+        values() + listOfNotNull(fnFromN?.let { QrValue(CardField.Fn, it) })
+      }
     val replaced = values.mapTo(HashSet()) { it.field }
     return candidate.copy(
-      fn = fn ?: candidate.fn ?: fnFromN,
+      fn = if (matchesAlt) candidate.fn else fn ?: candidate.fn ?: fnFromN,
       details =
         CardDetails(
-          fnAlt = details.fnAlt,
-          n = n ?: details.n,
+          fnAlt = if (matchesAlt) fn ?: details.fnAlt else details.fnAlt,
+          n = if (matchesAlt) details.n else n ?: details.n,
           org = org ?: details.org,
           orgAlt = details.orgAlt,
           orgUnit = orgUnit ?: details.orgUnit,

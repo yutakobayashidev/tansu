@@ -26,6 +26,11 @@ class WebLinksTest {
   }
 
   @Test
+  fun `クエリの角括弧はパーセントエンコードする（RFC 3986 3_4）`() {
+    assertEquals("https://example.com/a?b%5B%5D=1#c%5B0%5D", WebLinks.website("https://example.com/a?b[]=1#c[0]"))
+  }
+
+  @Test
   fun `URL と言えない印字は変換しない`() {
     assertNull(WebLinks.website("Ver.2.0"))
     assertNull(WebLinks.website("03-0000.1111"))
@@ -33,6 +38,8 @@ class WebLinksTest {
     assertNull(WebLinks.website("example"))
     assertNull(WebLinks.website("ftp://example.com/file"))
     assertNull(WebLinks.website("https://example.com:99999/"))
+    // 桁の多いポートでも例外にせず、URL ではないものとして扱う（RFC 3986 3.2.3 は桁数を限らない）。
+    assertNull(WebLinks.website("https://example.com:99999999999/"))
     assertNull(WebLinks.website("https://user@example.com/"))
     assertNull(WebLinks.website("example .com"))
   }

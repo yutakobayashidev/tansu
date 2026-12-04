@@ -61,4 +61,5 @@ RFC 9554（2024）は、SNS のプロフィールを表す `SOCIALPROFILE` プ�
 ## 参考
 
 - RFC 9554（vCard Format Extensions for JSContact）3.5 SOCIALPROFILE、4.9 SERVICE-TYPE
+- RFC 6868（Parameter Value Encoding in iCalendar and vCard）3: `SERVICE-TYPE` の値の `^`・`"`・改行は `^^`・`^'`・`^n` に符号化する
 - プロフィール URL の形は 2026-12-04 に各サービスで確かめた（Threads は `threads.net` から `threads.com` へ転送される）

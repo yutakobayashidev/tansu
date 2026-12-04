@@ -14,7 +14,5 @@ data class SocialProfile(val service: PropertyValue?, val value: PropertyValue) 
     /** 生の文字列から作る。値が空なら `null`。 */
     fun of(service: String?, value: String?): SocialProfile? =
       PropertyValue.of(value)?.let { SocialProfile(PropertyValue.of(service), it) }
-
-    fun listOf(values: List<Pair<String?, String?>>): List<SocialProfile> = values.mapNotNull { (s, v) -> of(s, v) }
   }
 }
