@@ -27,3 +27,5 @@
 | [0010](0010-split-phone-kinds-and-org-unit.md) | Accepted（CSV ヘッダは 0011 で置換） | 電話番号を携帯（`TEL;TYPE=cell`）・FAX（`TEL;TYPE=work,fax`）・その他に分け、部署を `ORG` の単位として持つ。CSV に `org_unit`・`tel_cell`・`fax` 列を加える |
 | [0011](0011-multiple-urls-and-social-profiles.md) | Accepted（CSV ヘッダは 0012 で置換） | URL を複数持ち、SNS を `social`（サービス名と印字どおりの値）として分ける。ハンドルの URL は書き出すときに規則で組み立て、`SOCIALPROFILE` と `URL` に出す |
 | [0012](0012-rfc3986-links-and-alternate-org-name.md) | Accepted | 印字された URL は書き出すときに RFC 3986 の URI にする（スキームの無い書き方は DNS 名として正しいときだけ `https://` を補う）。組織名の別表記を `org_alt` として残す |
+| [0013](0013-read-qr-codes-on-device-and-prefer-them.md) | Accepted | 名刺の QR コードを端末内（ML Kit）で読み、連絡先は同じ人の候補に重ねて QR の値を優先する。URL は候補が 1 件のときだけ足す |
+| [0014](0014-capture-with-document-scanner-and-two-sided-cards.md) | Accepted | ML Kit のドキュメントスキャナで撮影を内蔵し、最大 2 ページを表と裏の組として 1 回の要求で解析する |
