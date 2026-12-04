@@ -23,6 +23,7 @@ class SiwcIdTokenVerifierTest {
   private val server = MockWebServer()
   private val tokens = TestIdTokens()
   private val now = 1_800_000_000_000L
+  private val networkFailures = mutableListOf<String>()
 
   @Before
   fun setUp() {
@@ -35,7 +36,11 @@ class SiwcIdTokenVerifierTest {
     server.shutdown()
   }
 
-  private fun verifier() = SiwcIdTokenVerifier(server.url(TestIdTokens.DISCOVERY_PATH).toString())
+  private fun verifier() =
+    SiwcIdTokenVerifier(
+      server.url(TestIdTokens.DISCOVERY_PATH).toString(),
+      diagnostics = { operation, _ -> networkFailures += operation },
+    )
 
   private fun verify(idToken: String, nonce: String = NONCE, clientId: String = CLIENT_ID, nowMillis: Long = now) =
     verifier().verify(idToken, clientId, nonce, nowMillis)
@@ -227,6 +232,7 @@ class SiwcIdTokenVerifierTest {
     val token = valid()
     server.shutdown()
     assertEquals(IdTokenVerification.NetworkError, verify(token))
+    assertEquals(1, networkFailures.size)
   }
 
   @Test
