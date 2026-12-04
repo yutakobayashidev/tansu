@@ -2,23 +2,25 @@ package dev.yutakobayashi.tansu.siwc
 
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
 import java.security.KeyStore
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.Json
 
 /**
  * 保存する SIWC の状態。端末（このインストール）の識別子と、発行済みの client_id ごとの登録を持つ。
@@ -110,7 +112,12 @@ data class SiwcTokens(
 
 /** [SiwcStoredState] の保存先。実装は平文を残さない。 */
 interface SiwcCredentialStore {
-  /** 保存が無い、または読めない（鍵が失われた）なら `null`。読めない値は消す。 */
+  /**
+   * 保存が無い、または二度と読めない（鍵が失われた・値が壊れている）なら `null`。二度と読めない値は消す。
+   *
+   * 一時的に読めないだけ（鍵の保管先を今は使えないなど）のときは [SiwcStoreUnavailableException] を投げ、
+   * 値は消さない。あとで読めることがある。
+   */
   fun read(): SiwcStoredState?
 
   fun write(state: SiwcStoredState)
@@ -118,11 +125,20 @@ interface SiwcCredentialStore {
   fun clear()
 }
 
+/** 保存した資格情報を、今は読めない。値は残っていて、あとで読めることがある。 */
+class SiwcStoreUnavailableException(cause: Throwable? = null) : Exception(cause)
+
+/** 暗号文を二度と復号できない。鍵が失われたか、暗号文が壊れている。 */
+class SiwcUndecryptableException(cause: Throwable? = null) : Exception(cause)
+
 /** 秘密の文字列を、保存してよい形式へ暗号化・復号する。 */
 interface SiwcCipher {
   fun encrypt(plaintext: String): String
 
-  /** 復号できない場合は例外を投げる。 */
+  /**
+   * 復号する。二度と復号できないときは [SiwcUndecryptableException] を投げる。
+   * ほかの例外は一時的な失敗で、あとで復号できることがある。
+   */
   fun decrypt(ciphertext: String): String
 }
 
@@ -131,6 +147,7 @@ interface SiwcCipher {
  *
  * 鍵が失われて読めなくなったら、端末の識別子ごと消す。鍵は端末の外へ出ないので、
  * 読めない値はほかの端末から持ち込まれたものとみなし、識別子も作り直してよい。
+ * 鍵の保管先を一時的に使えないだけのときは消さない。サインインし直させないためである。
  */
 class SharedPreferencesSiwcCredentialStore(
   private val preferences: SharedPreferences,
@@ -139,12 +156,18 @@ class SharedPreferencesSiwcCredentialStore(
 
   override fun read(): SiwcStoredState? {
     val encrypted = preferences.getString(KEY_ENCRYPTED, null) ?: return null
-    val decoded = runCatching { decode(cipher.decrypt(encrypted)) }.getOrNull()
-    if (decoded == null) {
-      // 鍵が失われた（端末の初期化やバックアップ復元など）暗号文は二度と復号できない。
-      clear()
-    }
-    return decoded
+    val plaintext =
+      try {
+        cipher.decrypt(encrypted)
+      } catch (_: SiwcUndecryptableException) {
+        // 鍵が失われた（端末の初期化やバックアップ復元など）暗号文は二度と復号できない。
+        clear()
+        return null
+      } catch (e: Exception) {
+        throw SiwcStoreUnavailableException(e)
+      }
+    // 復号できたのに読めない値は、壊れている。残しても使えない。
+    return runCatching { decode(plaintext) }.getOrNull() ?: null.also { clear() }
   }
 
   override fun write(state: SiwcStoredState) {
@@ -245,11 +268,24 @@ class KeystoreSiwcCipher(private val alias: String = DEFAULT_ALIAS) : SiwcCipher
 
   override fun decrypt(ciphertext: String): String {
     val parts = ciphertext.split(SEPARATOR)
-    require(parts.size == 3 && parts[0] == VERSION) { "Unsupported ciphertext format" }
-    val decoder = Base64.getDecoder()
-    val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, decoder.decode(parts[1])))
-    return String(cipher.doFinal(decoder.decode(parts[2])), Charsets.UTF_8)
+    if (parts.size != 3 || parts[0] != VERSION) throw SiwcUndecryptableException()
+    val (iv, body) =
+      try {
+        val decoder = Base64.getDecoder()
+        decoder.decode(parts[1]) to decoder.decode(parts[2])
+      } catch (e: IllegalArgumentException) {
+        throw SiwcUndecryptableException(e)
+      }
+    return try {
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+      String(cipher.doFinal(body), Charsets.UTF_8)
+    } catch (e: AEADBadTagException) {
+      // 鍵が作り直された（端末の初期化やバックアップ復元など）か、暗号文が壊れている。
+      throw SiwcUndecryptableException(e)
+    } catch (e: KeyPermanentlyInvalidatedException) {
+      throw SiwcUndecryptableException(e)
+    }
   }
 
   private fun secretKey(): SecretKey {

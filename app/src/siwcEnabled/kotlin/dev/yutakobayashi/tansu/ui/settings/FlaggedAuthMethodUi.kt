@@ -310,7 +310,8 @@ private fun SignInRow(uiState: SiwcSettingsUiState, onSignIn: () -> Unit, onSign
     if (!uiState.isSignedIn) {
       ContinueWithChatGptButton(
         onClick = onSignIn,
-        enabled = uiState.authState != SiwcAuthState.SigningIn,
+        // サインイン中も押せる。ブラウザを閉じてしまったときに、時間切れを待たずにやり直せる。
+        enabled = !uiState.isSigningOut,
         modifier = Modifier.testTag(SiwcSettingsTestTags.SIGN_IN),
       )
     }
@@ -373,6 +374,7 @@ private fun signInErrorMessage(error: SiwcSignInError): String =
       SiwcSignInError.BrowserUnavailable -> R.string.siwc_error_browser_unavailable
       SiwcSignInError.TimedOut -> R.string.siwc_error_timed_out
       SiwcSignInError.NetworkError -> R.string.siwc_error_network
+      SiwcSignInError.StorageUnavailable -> R.string.siwc_error_storage_unavailable
       is SiwcSignInError.AuthorizationFailed -> R.string.siwc_error_denied
       SiwcSignInError.AccountMismatch -> R.string.siwc_error_account_mismatch
       SiwcSignInError.StateMismatch,
