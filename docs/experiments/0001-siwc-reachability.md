@@ -240,6 +240,24 @@ E2 のリクエストに手順書のスキーマを `text.format`（`strict: tru
 - `temperature`・`max_output_tokens`・system ロールは今回も送っていない。これらを送った場合の挙動は確かめていない。
 - 機能フラグの実装方式は [ADR 0006](../adr/0006-siwc-feature-flag-via-gradle-property.md) で決めた。
 
+## E6: 1 回の解析で使う量（#42）
+
+2026-12-02〜03 に送った要求の `response.completed` に含まれる `usage` を集計した。画像は長辺 1600px・約 60KB の架空の名刺 1 枚で、どれも 1 回の HTTP 要求である。
+
+| 要求 | モデル | 入力トークン（うち画像） | 出力トークン（うち推論） | 合計 |
+|---|---|---|---|---|
+| E2（`text.format` なし） | `gpt-6.2-sol` | 1,834（1,802） | 139（0） | 1,973 |
+| E2 | `gpt-6-luna` | 1,834（1,802） | 263（112） | 2,097 |
+| E2 | `gpt-5.6-luna` | 1,834（1,802） | 242（106） | 2,076 |
+| E3（`text.format` strict） | `gpt-6.2-sol` | 2,014（1,802） | 155（0） | 2,169 |
+| E3 | `gpt-6-luna` | 1,972（1,802） | 223（108） | 2,195 |
+| E3 | `gpt-5.6-luna` | 1,972（1,802） | 338（223） | 2,310 |
+| 本番と同じ要求本文（PR #52 のゴールデン） | `gpt-6.2-sol` | 2,145（1,806） | 281（132） | 2,426 |
+
+- 1 回の解析はおよそ 2,000〜2,500 トークンで、入力の 8 割以上が画像である。名刺の枚数が増えると出力が、画像が大きいと入力が増える。tansu は長辺 2048px まで縮小せずに送るので（`AnalysisDefaults`）、1600px より大きい画像では入力がこれより増える
+- プランの利用枠の何 % に当たるかは測れない。アプリから利用量を読む公式の手段が無い（openai/codex#54219）。ChatGPT の Settings → Usage の表示（週あたりの割合）で 1 回分の差を読み取れるかは確かめていない。利用者には、ChatGPT の使用量の設定で確認するよう案内する（#63 の「使用量を管理」）
+- 同意画面と上限時の案内の文言は、この結果を受けて変える必要はない。具体的な回数や割合は書かず、「利用枠はほかのアプリと共有」「使用量は ChatGPT の設定で確認・制限できる」とだけ書く（ADR 0009）
+
 ## 失敗時の切り分け
 
 公式の [Errors and recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery.md) と [Models and inference §3](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference.md) に合わせた（2026-12-03 照合）。エラーコードがあればコードで、無ければ HTTP 状態で切り分ける。ストリームの途中で届く `response.failed` のエラーコードも同じ表で読む。どの行でも自動では送り直さない。
