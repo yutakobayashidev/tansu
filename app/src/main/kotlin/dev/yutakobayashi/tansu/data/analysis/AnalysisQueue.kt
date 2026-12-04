@@ -28,6 +28,18 @@ sealed interface QueuedAnalysisFailure {
   data object Unexpected : QueuedAnalysisFailure
 }
 
+/** 列に入れた画像を、どの状態から解析するか。 */
+enum class AnalysisMode {
+  /** まだ解析していない画像だけを解析する。連続撮影（ADR 0015）で使い、失敗した解析を黙って送り直さない。 */
+  New,
+
+  /** `失敗` の解析もやり直す。利用者が解析ボタンを押したときに使う。 */
+  Retry,
+
+  /** `確認待ち`・`完了` の解析もやり直す。裏を後から足したとき（ADR 0016）に使う。 */
+  Again,
+}
+
 /**
  * フォルダの画像を、画面とは別に 1 枚ずつ解析する列。
  *
@@ -46,10 +58,8 @@ interface AnalysisQueue {
   /**
    * [documentUri] の画像を取り込んで解析する。同じ画像が待っていれば加えない。
    *
-   * @param retryFailed `失敗` の解析をやり直すか。利用者が解析ボタンを押したときだけ `true` にする。
-   *   連続撮影では `false` にし、失敗した解析を黙って送り直さない。
    */
-  fun enqueue(documentUri: String, retryFailed: Boolean = false)
+  fun enqueue(documentUri: String, mode: AnalysisMode = AnalysisMode.New)
 
   /** 何もしない。解析を使わない画面のテストに使う。 */
   object None : AnalysisQueue {
@@ -57,7 +67,7 @@ interface AnalysisQueue {
     override val failures: StateFlow<Map<String, QueuedAnalysisFailure>> =
       MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>()).asStateFlow()
 
-    override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+    override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
   }
 }
 
@@ -73,7 +83,7 @@ class SequentialAnalysisQueue(
   private val runner: AnalysisRunner,
   scope: CoroutineScope,
 ) : AnalysisQueue {
-  private class Request(val documentUri: String, val retryFailed: Boolean)
+  private class Request(val documentUri: String, val mode: AnalysisMode)
 
   /** 1 枚の結果。 */
   private sealed interface Outcome {
@@ -119,13 +129,13 @@ class SequentialAnalysisQueue(
     }
   }
 
-  override fun enqueue(documentUri: String, retryFailed: Boolean) {
+  override fun enqueue(documentUri: String, mode: AnalysisMode) {
     var added = false
     _pending.update { current ->
       added = documentUri !in current
       current + documentUri
     }
-    if (added) requests.trySend(Request(documentUri, retryFailed))
+    if (added) requests.trySend(Request(documentUri, mode))
   }
 
   private suspend fun analyze(request: Request): Outcome {
@@ -137,11 +147,14 @@ class SequentialAnalysisQueue(
       } catch (_: SecurityException) {
         return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
       }
+    val again = request.mode == AnalysisMode.Again
     when (analysis.status) {
       AnalysisStatus.NotAnalyzed -> Unit
-      AnalysisStatus.Failed -> if (!request.retryFailed) return Outcome.Skipped
-      // 同じ内容の画像を既に解析している。送り直さず、その結果を使う。
-      else -> return Outcome.Skipped
+      AnalysisStatus.Failed -> if (request.mode == AnalysisMode.New) return Outcome.Skipped
+      // 記録の直前に止まった解析。次に DB を開くと `失敗` になる（AC8）。
+      AnalysisStatus.Analyzing -> return Outcome.Skipped
+      // 同じ内容の画像を既に解析している。解析し直すのでなければ送り直さず、その結果を使う。
+      is AnalysisStatus.AwaitingReview, AnalysisStatus.Completed -> if (!again) return Outcome.Skipped
     }
     try {
       folders.importBack(analysis.sourceImage)
@@ -149,7 +162,7 @@ class SequentialAnalysisQueue(
       // 裏を読めなければ表だけを解析する。表は読めているので、解析そのものは止めない。
     } catch (_: SecurityException) {
     }
-    return when (val result = runner.run(analysis.sourceImage)) {
+    return when (val result = runner.run(analysis.sourceImage, again)) {
       is AnalysisRunResult.Read -> Outcome.Read
       is AnalysisRunResult.Failed -> Outcome.Failed(QueuedAnalysisFailure.Analysis(result.failure))
       AnalysisRunResult.NotConfigured -> Outcome.Failed(QueuedAnalysisFailure.NotConfigured)

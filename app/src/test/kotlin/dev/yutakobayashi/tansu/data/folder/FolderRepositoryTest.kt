@@ -17,12 +17,14 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -421,6 +423,51 @@ class FolderRepositoryTest {
     val front = repository.import(saved[0].uri).sourceImage
 
     assertNull(repository.backImage(front))
+  }
+
+  @Test
+  fun addingABackLaterPairsItWithTheFrontAndHidesIt() = runTest {
+    // ADR 0016: 片面の画像に、後から撮った裏を足す。
+    repository.select(TREE)
+    val front = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT).single()
+
+    repository.addBack(front.uri, fakePage(AWAITING), TAKEN_AT.plusMinutes(5))
+
+    assertEquals(hash(AWAITING), cards.backOf(hash(NEW)))
+    assertEquals(
+      listOf("tansu-20261204-093005-1.jpg", "tansu-20261204-093505-2.jpg"),
+      access.documents.map { it.document.displayName },
+    )
+    val image = repository.withProgress((repository.list() as FolderListing.Listed).images).single()
+    assertEquals(front.uri, image.uri)
+    assertTrue(image.isTwoSided)
+    val imported = repository.import(front.uri).sourceImage
+    assertTrue(repository.importBack(imported))
+  }
+
+  @Test
+  fun addingABackWithoutWritePermissionSavesNothing() = runTest {
+    repository.select(TREE)
+    val front = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT).single()
+    access.writable.clear()
+
+    assertThrows(FolderNotWritableException::class.java) {
+      runBlocking { repository.addBack(front.uri, fakePage(AWAITING), TAKEN_AT) }
+    }
+
+    assertEquals(1, access.documents.size)
+    assertNull(cards.backOf(hash(NEW)))
+  }
+
+  @Test
+  fun addingTheSameImageAsTheBackIsRejected() = runTest {
+    repository.select(TREE)
+    val front = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT).single()
+
+    assertThrows(IOException::class.java) { runBlocking { repository.addBack(front.uri, fakePage(NEW), TAKEN_AT.plusMinutes(5)) } }
+
+    assertEquals(1, access.documents.size)
+    assertNull(cards.backOf(hash(NEW)))
   }
 
   @Test

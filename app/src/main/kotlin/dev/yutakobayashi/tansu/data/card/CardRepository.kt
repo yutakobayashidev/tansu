@@ -136,9 +136,18 @@ class CardRepository(
     dao.savedCards().map { it.toDomain() }
   }
 
-  /** `未解析` または `失敗` の解析を `解析中` にする。 */
-  suspend fun startAnalysis(sourceImage: ContentHash): Unit = write {
-    transition(sourceImage, from = listOf(NOT_ANALYZED, FAILED), to = ANALYZING)
+  /**
+   * `未解析` または `失敗` の解析を `解析中` にする。
+   *
+   * [again] が真なら、`確認待ち`・`完了` の解析も `解析中` に戻し、解析し直す（ADR 0016）。
+   * 確認待ちだった候補は捨てる。保存済みの名刺は、解析し直した結果を確定するまで残す。
+   */
+  suspend fun startAnalysis(sourceImage: ContentHash, again: Boolean = false): Unit = write {
+    database.withTransaction {
+      val from = if (again) listOf(NOT_ANALYZED, FAILED, AWAITING_REVIEW, COMPLETED) else listOf(NOT_ANALYZED, FAILED)
+      transition(sourceImage, from = from, to = ANALYZING)
+      if (again) dao.deleteCandidates(sourceImage.value)
+    }
   }
 
   /**
@@ -167,12 +176,17 @@ class CardRepository(
    * `確認待ち` の解析のレビューを終え、確定した [cards] を保存して `完了` にする。
    *
    * 名刺画像を参照する名刺が 0 件なら、名刺画像と解析を消し、複製したファイルも削除する。
+   *
+   * 解析し直した名刺画像（ADR 0016）に保存済みの名刺があれば、[cards] で置き換える。氏名（`FN` か `fn_alt`）が
+   * 一致する名刺は `UID` を引き継ぎ、連絡先アプリへ取り込み直したときに同じ人が 2 件にならないようにする。
    */
   suspend fun completeReview(sourceImage: ContentHash, cards: List<Card>): ReviewOutcome = write {
     val discarded = database.withTransaction {
       transition(sourceImage, from = listOf(AWAITING_REVIEW), to = COMPLETED)
       dao.deleteCandidates(sourceImage.value)
-      dao.insertCards(cards.map { it.toEntity(sourceImage) })
+      val previous = dao.cards(sourceImage.value).map { it.toDomain() }
+      if (previous.isNotEmpty()) dao.deleteCards(sourceImage.value)
+      dao.insertCards(cards.keepingUidsOf(previous).map { it.toEntity(sourceImage) })
       discardIfUnreferenced(sourceImage)
     }
     discarded.forEach(::deleteFiles)
@@ -274,6 +288,30 @@ class CardRepository(
   private fun deleteFiles(image: SourceImage) {
     files.delete(image.copiedFile)
     sharedImages.delete(image.copiedFile)
+  }
+
+  /** 氏名が [previous] の名刺と一致する名刺に、その `UID` を引き継ぐ。[previous] の名刺は 1 回ずつしか使わない。 */
+  private fun List<Card>.keepingUidsOf(previous: List<Card>): List<Card> {
+    val remaining = previous.toMutableList()
+    return map { card ->
+      val keys = card.nameKeys()
+      val match = remaining.firstOrNull { old -> old.nameKeys().any { it in keys } } ?: return@map card
+      remaining -= match
+      Card.of(match.uid, card.fn, card.details)
+    }
+  }
+
+  private fun Card.nameKeys(): Set<String> =
+    listOfNotNull(fn.value, details.fnAlt?.value).mapTo(HashSet()) { it.filterNot(Char::isWhitespace).lowercase() }
+
+  /**
+   * 表 [front] に、後から撮った裏 [back] を結び付ける（ADR 0016）。既に裏があれば置き換える。
+   */
+  suspend fun attachBack(front: ContentHash, back: ContentHash): Unit = write {
+    require(front != back) { "The back must differ from the front" }
+    database.withTransaction {
+      if (dao.replaceBack(front.value, back.value) == 0) dao.insertTwoSided(TwoSidedCardEntity(front.value, back.value))
+    }
   }
 
   private suspend fun <T> write(block: suspend () -> T): T =

@@ -136,19 +136,50 @@ class FolderRepository(
         if (hashes.size == 2 && hashes[0] != hashes[1]) cards.recordTwoSided(TwoSidedCard(hashes[0], hashes[1]))
       } catch (e: Exception) {
         created.forEach { access.delete(it.uri) }
-        when (e) {
-          is SecurityException -> throw FolderNotWritableException(e)
-          is IOException -> throw e
-          // provider が document を作れないと IllegalArgumentException や IllegalStateException になる。
-          is CancellationException -> throw e
-          // provider の作りによっては UnsupportedOperationException などの RuntimeException になる。
-          // 呼び出し側が落ちないよう、保存の失敗として IOException に包む。
-          is RuntimeException -> throw IOException(e)
-          else -> throw e
-        }
+        throw e.asSaveFailure()
       }
       created
     }
+
+  /**
+   * 片面の画像 [frontUri] に、後から撮った裏 [page] を足す（ADR 0016）。
+   *
+   * 裏を選んだフォルダに保存し、表と裏の組として記録する。解析し直すのは呼び出し側である。
+   * 書き込めなければ [FolderNotWritableException]、表を読めないか保存に失敗したら [IOException] を投げる。
+   */
+  suspend fun addBack(frontUri: String, page: CapturedPage, takenAt: LocalDateTime): Unit =
+    withContext(ioDispatcher) {
+      val treeUri = store.read() ?: throw FolderNotWritableException()
+      if (!access.hasWritePermission(treeUri)) throw FolderNotWritableException()
+      val front = readHash(frontUri) ?: throw IOException("The front image is unreadable")
+      var created: String? = null
+      try {
+        val uri = access.createImage(treeUri, CaptureFileNames.backOf(takenAt)).also { created = it }
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(page.open(), digest).use { input -> access.openOutput(uri).use { output -> input.copyTo(output) } }
+        val back = ContentHash(digest.digest().toHex())
+        // 表と同じ画像を裏にはしない。同じ名刺画像を 2 枚送ることになる。
+        if (back == front) throw IOException("The back is the same image as the front")
+        cards.attachBack(front, back)
+      } catch (e: Exception) {
+        created?.let(access::delete)
+        throw e.asSaveFailure()
+      }
+    }
+
+  /** フォルダへの保存で起きた例外を、呼び出し側が扱える形にする。 */
+  private fun Exception.asSaveFailure(): Exception =
+    when (this) {
+      is SecurityException -> FolderNotWritableException(this)
+      is IOException, is CancellationException -> this
+      // provider が document を作れないと IllegalArgumentException や IllegalStateException に、
+      // 作りによっては UnsupportedOperationException などになる。呼び出し側が落ちないよう、保存の失敗として包む。
+      is RuntimeException -> IOException(this)
+      else -> this
+    }
+
+  /** 取り込み済みの名刺画像 [sourceImage] の、フォルダ内の画像。フォルダに無ければ `null`。 */
+  suspend fun documentOf(sourceImage: ContentHash): FolderImage? = findInFolder(sourceImage)
 
   /** フォルダ直下の画像を列挙する。進み具合はまだ付けない。 */
   suspend fun list(): FolderListing = withContext(ioDispatcher) {

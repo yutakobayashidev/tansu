@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
@@ -112,6 +113,29 @@ class ReviewViewModelTest {
     ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue)
 
   @Test
+  fun queueAnalyzesACompletedImageAgainOnlyWhenAsked() = runBlocking {
+    // ADR 0016: 裏を足したときだけ、保存済みの画像を解析し直す。保存済みの名刺は残す。
+    val queue = queue()
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    val viewModel = viewModel(queue).also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    viewModel.analyzeAndReview()
+    viewModel.saveAndAwait()
+    val saved = cards.cards(HASH)
+
+    queue.enqueue(DOCUMENT, AnalysisMode.Retry)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+    assertEquals(1, api.requestCount)
+
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    queue.enqueue(DOCUMENT, AnalysisMode.Again)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+
+    assertEquals(2, api.requestCount)
+    assertTrue(cards.analysis(HASH)!!.status is AnalysisStatus.AwaitingReview)
+    assertEquals(saved, cards.cards(HASH))
+  }
+
+  @Test
   fun deletingTheImageRemovesItFromTheFolderAndClosesTheScreen() = runBlocking {
     // ADR 0016: 未処理の画像も、解析画面から写真ごと消せる。
     folders.select(TREE)
@@ -146,7 +170,7 @@ class ReviewViewModelTest {
         override val pending = MutableStateFlow(setOf(DOCUMENT))
         override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-        override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+        override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
       }
     val viewModel = viewModel(queue).also { it.await { state -> state is ReviewUiState.Analyzing } }
 
@@ -186,7 +210,7 @@ class ReviewViewModelTest {
       override val pending = MutableStateFlow(emptySet<String>())
       override val failures = MutableStateFlow(mapOf(DOCUMENT to failure))
 
-      override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+      override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
     }
 
   @Test
@@ -247,7 +271,7 @@ class ReviewViewModelTest {
         override val pending = MutableStateFlow(setOf(DOCUMENT))
         override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-        override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+        override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
       }
     val viewModel = viewModel(queue)
     assertEquals(ReviewUiState.Analyzing, viewModel.await { it !is ReviewUiState.Loading })

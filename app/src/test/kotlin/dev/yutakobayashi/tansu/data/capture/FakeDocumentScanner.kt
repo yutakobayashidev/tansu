@@ -9,7 +9,7 @@ import java.io.ByteArrayInputStream
 class FakeDocumentScanner(var available: Boolean = true) : DocumentScanner {
   override fun isAvailable(): Boolean = available
 
-  override suspend fun scanIntent(activity: Activity): IntentSender =
+  override suspend fun scanIntent(activity: Activity, pageLimit: Int): IntentSender =
     if (available) error("テストでは撮影画面を開かない") else throw ScannerUnavailableException()
 
   override fun pages(result: Intent?): List<CapturedPage> = emptyList()

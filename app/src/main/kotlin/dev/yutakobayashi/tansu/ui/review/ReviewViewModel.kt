@@ -3,6 +3,7 @@ package dev.yutakobayashi.tansu.ui.review
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.card.CardRepository
@@ -160,7 +161,7 @@ class ReviewViewModel(
   fun analyze() {
     if (_state.value !is ReviewUiState.NotAnalyzed || !isAnalysisReady.value) return
     _state.value = ReviewUiState.Analyzing
-    analysisQueue.enqueue(documentUri, retryFailed = true)
+    analysisQueue.enqueue(documentUri, AnalysisMode.Retry)
     viewModelScope.launch {
       val hash =
         sourceImage
