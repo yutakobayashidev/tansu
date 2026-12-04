@@ -16,6 +16,9 @@ import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
 import dev.yutakobayashi.tansu.data.card.TansuDatabase
+import dev.yutakobayashi.tansu.data.contacts.AndroidContactsAccess
+import dev.yutakobayashi.tansu.data.contacts.ContactsSync
+import dev.yutakobayashi.tansu.data.contacts.PersistentContactSyncStore
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.SafFolderAccess
 import dev.yutakobayashi.tansu.data.folder.SharedPreferencesFolderStore
@@ -32,6 +35,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class TansuApplication : Application() {
   val container: AppContainer by lazy { AppContainer(this) }
@@ -112,6 +116,26 @@ class AppContainer(context: Context) {
 
   val cardExporter: CardExporter by lazy {
     CardExporter(cardRepository, File(context.cacheDir, EXPORT_DIRECTORY), ioDispatcher = Dispatchers.IO)
+  }
+
+  /** 連絡先との同期（ADR 0018）。同期先を選んでいなければ、何も読み書きしない。 */
+  val contactsSync: ContactsSync by lazy {
+    ContactsSync(
+      cards = cardRepository,
+      contacts = AndroidContactsAccess(context),
+      store =
+        PersistentContactSyncStore(
+          context.getSharedPreferences(PersistentContactSyncStore.FILE_NAME, Context.MODE_PRIVATE),
+          database,
+        ),
+      photo = cardExporter::photoOf,
+      ioDispatcher = Dispatchers.IO,
+    )
+  }
+
+  init {
+    // 起動時と、保存済みの名刺が変わるたびに、連絡先へ写す。同期先を選んでいなければ何もしない。
+    appScope.launch { cardRepository.revision.collect { contactsSync.sync() } }
   }
 
   /** 画像詳細と保存済みの一覧で共有し、画面を行き来しても縮小画像を読み直さない。 */

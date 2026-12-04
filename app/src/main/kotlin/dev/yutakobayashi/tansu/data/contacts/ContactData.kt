@@ -46,11 +46,17 @@ data class ContactData(val uid: String, val rows: List<ContactRow>) {
    * 内容の要約。連絡先側で編集されたかを見分けるのに使う。
    *
    * 種類と値だけを比べ、並び順と空白の違いは無視する。同期アプリやサーバーがデータ行を入れ直しても、
-   * 中身が同じなら同じ要約になるようにする。写真は含めない（同期アプリが作り直すため）。
+   * 中身が同じなら同じ要約になるようにする。写真と、氏名の姓・名の内訳は含めない。
    */
   val fingerprint: String
     get() {
-      val lines = rows.map { row -> (listOf(row.kind.name, row.value) + row.detail).joinToString("\u0001") { it.normalized() } }
+      val lines =
+        rows.map { row ->
+          // 氏名は表示名だけを比べる。連絡先は、姓と名を表示名から自動で分けたり、表示名を組み立て直したりするため、
+          // 書いたとおりに読み戻せるとは限らない。
+          val detail = if (row.kind == ContactRow.Kind.Name) emptyList() else row.detail
+          (listOf(row.kind.name, row.value) + detail).joinToString("\u0001") { it.normalized() }
+        }
       val text = lines.sorted().joinToString("\u0000")
       return MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }

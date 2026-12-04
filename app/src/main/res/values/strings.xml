@@ -53,6 +53,28 @@
     <string name="property_social">SNS</string>
     <string name="property_note">メモ</string>
 
+    <string name="contacts_sync_title">連絡先との同期</string>
+    <string name="contacts_sync_body">保存した名刺を、端末の連絡先（DAVx⁵ が同期するアドレス帳）にも書き込みます。サーバーとの同期は DAVx⁵ が行います。tansu から連絡先への一方向です。</string>
+    <string name="contacts_sync_choose">同期先のアドレス帳を選ぶ</string>
+    <string name="contacts_sync_choose_again">同期先を選び直す</string>
+    <string name="contacts_sync_target">同期先: %1$s</string>
+    <string name="contacts_sync_now">今すぐ同期</string>
+    <string name="contacts_sync_stop">同期をやめる</string>
+    <string name="contacts_sync_overwrite">編集された連絡先も、tansu の内容で上書きする</string>
+    <string name="contacts_sync_permission_required">連絡先を読み書きする権限がありません。同期先を選び直して、権限を許可してください。</string>
+    <string name="contacts_sync_book_missing">選んだアドレス帳が見つかりません。DAVx⁵ でアドレス帳の同期が有効か確かめて、同期先を選び直してください。</string>
+    <string name="contacts_sync_failed">連絡先に書き込めませんでした。もう一度お試しください。</string>
+    <string name="contacts_sync_none_title">同期先がありません</string>
+    <string name="contacts_sync_none_body">DAVx⁵ をインストールし、CardDAV のアカウントを追加して、アドレス帳の同期を有効にしてください。そのあと、もう一度お試しください。</string>
+    <plurals name="contacts_sync_synced">
+        <item quantity="other">%1$d 件を連絡先に書き込み済みです。</item>
+    </plurals>
+    <plurals name="contacts_sync_edited">
+        <item quantity="other">%1$d 件は連絡先の側で編集されているため、上書きしていません。</item>
+    </plurals>
+    <plurals name="contacts_sync_removed">
+        <item quantity="other">%1$d 件は連絡先の側で削除されているため、作り直していません。</item>
+    </plurals>
     <string name="capture_action">撮影</string>
     <string name="capture_saving">保存しています…</string>
     <string name="capture_preparing">撮影の準備をしています…</string>

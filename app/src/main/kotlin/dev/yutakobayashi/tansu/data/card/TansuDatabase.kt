@@ -7,6 +7,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.db.SupportSQLiteDatabase
+import dev.yutakobayashi.tansu.data.contacts.ContactSyncDao
+import dev.yutakobayashi.tansu.data.contacts.ContactSyncEntity
 import dev.yutakobayashi.tansu.data.folder.FolderImageHashDao
 import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
 
@@ -18,8 +20,9 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     CardEntity::class,
     FolderImageHashEntity::class,
     TwoSidedCardEntity::class,
+    ContactSyncEntity::class,
   ],
-  version = 10,
+  version = 11,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
@@ -38,6 +41,8 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     // 解析と名刺に、解析の由来（`model`・`prompt_version`・`analyzed_at`）の列を足す（ADR 0017）。
     // 既存の行は由来なしで読める。
     AutoMigration(from = 9, to = 10),
+    // 連絡先との同期の記録（`contact_sync`）の表を足す（ADR 0018）。
+    AutoMigration(from = 10, to = 11),
   ],
 )
 @TypeConverters(Converters::class)
@@ -45,6 +50,8 @@ abstract class TansuDatabase : RoomDatabase() {
   internal abstract fun cardDao(): CardDao
 
   internal abstract fun folderImageHashDao(): FolderImageHashDao
+
+  internal abstract fun contactSyncDao(): ContactSyncDao
 
   companion object {
     const val NAME = "tansu.db"

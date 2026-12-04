@@ -11,6 +11,10 @@ it to the folder, which needs write access to the folder
 When analysis is set up, each captured card is analyzed in the background while
 the scanner reopens for the next card; review the results later from the folder
 ([ADR 0015](docs/adr/0015-continuous-capture-with-background-analysis.md)).
+Saved cards can also be written to the phone's contacts, into an address book
+that [DAVx⁵](https://www.davx5.com/) syncs to a CardDAV server; choose the
+address book in settings
+([ADR 0018](docs/adr/0018-sync-cards-to-contacts-for-carddav.md)).
 Analysis uses one of two auth methods:
 
 - **API key (BYO)**: any OpenAI-compatible API, via Chat Completions. Always
