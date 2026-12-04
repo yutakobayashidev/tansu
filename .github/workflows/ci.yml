@@ -48,6 +48,17 @@ jobs:
           github_access_token: ${{ github.token }}
           nix_conf: |
             access-tokens = github.com=${{ github.token }}
+      # 依存ライブラリと Gradle 本体を残し、Maven Central の 429 などの取得の失敗でビルドが落ちる回数を減らす。
+      # ビルドの出力やコンフィグレーションキャッシュは残さない。
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .android-dev/gradle/caches/modules-2
+            .android-dev/gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - run: nix develop --command android-dev gradle "-Ptansu.siwc=$SIWC" assembleDebug testDebugUnitTest lintDebug
       - name: Check that the APK contains SIWC classes only when the flag is on
         run: |
