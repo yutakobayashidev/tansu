@@ -1,5 +1,9 @@
 package dev.yutakobayashi.tansu.export
 
+import dev.yutakobayashi.tansu.domain.Card
+import dev.yutakobayashi.tansu.domain.CardDetails
+import dev.yutakobayashi.tansu.domain.PropertyValue
+import dev.yutakobayashi.tansu.domain.SocialProfile
 import dev.yutakobayashi.tansu.export.ExportFixtures.card
 import dev.yutakobayashi.tansu.export.ExportFixtures.fnOnly
 import dev.yutakobayashi.tansu.export.ExportFixtures.hash
@@ -124,6 +128,21 @@ class VCardWriterTest {
 
     assertEquals("N:山田 太郎;;;;", n("山田 太郎"))
     assertEquals("N:a;b;c;d;e\\;f\\;g", n("a;b;c;d;e;f;g"))
+  }
+
+  /** RFC 6868 3: パラメータ値の `^`・`"`・改行は `^^`・`^'`・`^n` に符号化する。 */
+  @Test
+  fun encodesParameterValuesPerRfc6868() {
+    val card =
+      Card.of(
+        ExportFixtures.uid(1),
+        PropertyValue.of("見本 花子")!!,
+        CardDetails.EMPTY.copy(social = listOfNotNull(SocialProfile.of("A^B \"C\"", "@taro"))),
+      )
+
+    val text = unfold(ExportFormat.VCard.write(listOf(ExportCard(card, hash('a')))))
+
+    assertTrue(text, text.contains("SOCIALPROFILE;SERVICE-TYPE=A^^B ^'C^';VALUE=text:@taro\r\n"))
   }
 
   /** AC12: 同じ名刺を書き出し直すと同じバイト列になる。 */
