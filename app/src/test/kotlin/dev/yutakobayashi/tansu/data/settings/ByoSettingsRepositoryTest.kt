@@ -84,6 +84,22 @@ class ByoSettingsRepositoryTest {
   }
 
   @Test
+  fun credentials_keepsKeyWhenDecryptionFailsTemporarily() = test {
+    // 鍵の保管先の一時的なエラーで、API キーを消して再入力させない。
+    val repository = repository()
+    repository.save("https://api.example.com/v1", "model-a", "sk-secret")
+    val encrypted = store.stored!!.encryptedApiKey
+    cipher.temporarilyUnavailable = true
+
+    assertNull(repository.credentials())
+
+    assertEquals(encrypted, store.stored!!.encryptedApiKey)
+    assertTrue(repository.summary.value.hasApiKey)
+    cipher.temporarilyUnavailable = false
+    assertEquals("sk-secret", repository.credentials()!!.apiKey)
+  }
+
+  @Test
   fun credentials_toStringDoesNotExposeApiKey() {
     val credentials = AnalysisCredentials("https://api.example.com/v1", "model-a", "sk-secret")
     assertFalse(credentials.toString().contains("sk-secret"))

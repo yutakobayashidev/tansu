@@ -1,9 +1,11 @@
 package dev.yutakobayashi.tansu.data.settings
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -13,9 +15,17 @@ import javax.crypto.spec.GCMParameterSpec
 interface SecretCipher {
   fun encrypt(plaintext: String): String
 
-  /** 復号できない場合は例外を投げる。 */
+  /**
+   * 復号する。
+   *
+   * 暗号文を二度と復号できないとき（鍵が失われた・暗号文が壊れている）は [UndecryptableSecretException] を投げる。
+   * ほかの例外は一時的な失敗（鍵の保管先を一時的に使えないなど）で、あとで復号できることがある。
+   */
   fun decrypt(ciphertext: String): String
 }
+
+/** 暗号文を二度と復号できない。鍵が失われたか、暗号文が壊れている。 */
+class UndecryptableSecretException(cause: Throwable? = null) : Exception(cause)
 
 /**
  * Android Keystore に置いた AES-256 鍵で、AES-GCM により暗号化する。
@@ -35,11 +45,24 @@ class KeystoreSecretCipher(private val alias: String = DEFAULT_ALIAS) : SecretCi
 
   override fun decrypt(ciphertext: String): String {
     val parts = ciphertext.split(SEPARATOR)
-    require(parts.size == 3 && parts[0] == VERSION) { "Unsupported ciphertext format" }
-    val decoder = Base64.getDecoder()
-    val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, decoder.decode(parts[1])))
-    return String(cipher.doFinal(decoder.decode(parts[2])), Charsets.UTF_8)
+    if (parts.size != 3 || parts[0] != VERSION) throw UndecryptableSecretException()
+    val (iv, body) =
+      try {
+        val decoder = Base64.getDecoder()
+        decoder.decode(parts[1]) to decoder.decode(parts[2])
+      } catch (e: IllegalArgumentException) {
+        throw UndecryptableSecretException(e)
+      }
+    return try {
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+      String(cipher.doFinal(body), Charsets.UTF_8)
+    } catch (e: AEADBadTagException) {
+      // 鍵が作り直された（端末の初期化やバックアップ復元など）か、暗号文が壊れている。
+      throw UndecryptableSecretException(e)
+    } catch (e: KeyPermanentlyInvalidatedException) {
+      throw UndecryptableSecretException(e)
+    }
   }
 
   private fun secretKey(): SecretKey {

@@ -58,14 +58,18 @@ class ByoSettingsRepository(
         if (stored.model.isBlank()) return@withLock null
         val encryptedKey = stored.encryptedApiKey ?: return@withLock null
         val apiKey =
-          runCatching { cipher.decrypt(encryptedKey) }
-            .getOrElse {
-              // 鍵が失われた（端末の初期化やバックアップ復元など）暗号文は二度と復号できない。
-              // 残しておくと設定済みに見えるので消し、再入力へ誘導する。
-              store.clearApiKey()
-              publish(store.read().toSummary())
-              return@withLock null
-            }
+          try {
+            cipher.decrypt(encryptedKey)
+          } catch (_: UndecryptableSecretException) {
+            // 鍵が失われた（端末の初期化やバックアップ復元など）暗号文は二度と復号できない。
+            // 残しておくと設定済みに見えるので消し、再入力へ誘導する。
+            store.clearApiKey()
+            publish(store.read().toSummary())
+            return@withLock null
+          } catch (_: Exception) {
+            // 鍵の保管先を一時的に使えないだけかもしれない。暗号文は残し、今回は解析できないものとして扱う。
+            return@withLock null
+          }
         AnalysisCredentials(baseUrl = baseUrl, model = stored.model, apiKey = apiKey)
       }
     }

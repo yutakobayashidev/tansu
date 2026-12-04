@@ -12,12 +12,16 @@ class InMemoryByoSettingsStore(var stored: StoredByoSettings? = null) : ByoSetti
   }
 }
 
-/** 平文を含まない値へ可逆に変換する偽の暗号。`brokenKey` が真なら復号に失敗する。 */
-class FakeSecretCipher(var brokenKey: Boolean = false) : SecretCipher {
+/**
+ * 平文を含まない値へ可逆に変換する偽の暗号。`brokenKey` が真なら二度と復号できず、
+ * `temporarilyUnavailable` が真なら一時的に復号できない。
+ */
+class FakeSecretCipher(var brokenKey: Boolean = false, var temporarilyUnavailable: Boolean = false) : SecretCipher {
   override fun encrypt(plaintext: String): String = "enc:" + plaintext.reversed()
 
   override fun decrypt(ciphertext: String): String {
-    check(!brokenKey) { "key lost" }
+    if (brokenKey) throw UndecryptableSecretException()
+    check(!temporarilyUnavailable) { "keystore busy" }
     require(ciphertext.startsWith("enc:"))
     return ciphertext.removePrefix("enc:").reversed()
   }

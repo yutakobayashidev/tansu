@@ -22,7 +22,7 @@ class KeystoreSecretCipherTest {
     assertEquals(secret, cipher.decrypt(second))
   }
 
-  @Test(expected = javax.crypto.AEADBadTagException::class)
+  @Test(expected = UndecryptableSecretException::class)
   fun decrypt_rejectsTamperedCiphertext() {
     val (version, iv, body) = cipher.encrypt("sk-test").split(":")
     val bytes = Base64.getDecoder().decode(body)
