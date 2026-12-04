@@ -35,7 +35,7 @@
     <string name="siwc_model_reload">一覧を再取得</string>
 
     <string name="siwc_consent_title">ChatGPT でサインインする前に</string>
-    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは tansu に渡りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用上限に達すると、上限が戻るまで解析できません。\n\nサインアウトすると、ChatGPT 側の接続を解除し、端末に保存したトークンを消します。</string>
+    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは tansu に渡りません。tansu が受け取るのは名前やメールアドレスなどの基本情報で、ChatGPT の会話は受け取りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用枠はほかのアプリと共有で、上限に達すると、上限が戻るまで解析できません。使用量は ChatGPT の設定で確認・制限できます。\n\nサインアウトすると、ChatGPT 側の接続を解除し、端末に保存したトークンを消します。</string>
     <string name="siwc_consent_accept">同意してサインイン</string>
     <string name="siwc_consent_cancel">キャンセル</string>
 
