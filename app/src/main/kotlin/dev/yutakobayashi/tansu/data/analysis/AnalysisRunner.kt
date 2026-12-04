@@ -51,14 +51,16 @@ class AnalysisRunner(
   private val qrCodeScanner: QrCodeScanner = QrCodeScanner.NONE,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-  /** `未解析` または `失敗` の解析を実行する。 */
-  suspend fun run(sourceImage: ContentHash): AnalysisRunResult {
+  /**
+   * `未解析` または `失敗` の解析を実行する。[again] が真なら、`確認待ち`・`完了` の解析もやり直す（ADR 0016）。
+   */
+  suspend fun run(sourceImage: ContentHash, again: Boolean = false): AnalysisRunResult {
     val client = clientProvider.analysisClient() ?: return AnalysisRunResult.NotConfigured
     val image = checkNotNull(repository.sourceImage(sourceImage)) { "Source image $sourceImage is missing" }
     val sides = listOfNotNull(image, repository.backImage(sourceImage))
     // 状態の書き込みは取り消さない。`解析中` にした直後や結果を記録する直前に取り消されても、
     // `解析中` のまま残さない（残ると、プロセスを始め直すまで解析し直せない）。
-    withContext(NonCancellable) { repository.startAnalysis(sourceImage) }
+    withContext(NonCancellable) { repository.startAnalysis(sourceImage, again) }
     var qrCodes = emptyList<QrCode>()
     val result =
       try {

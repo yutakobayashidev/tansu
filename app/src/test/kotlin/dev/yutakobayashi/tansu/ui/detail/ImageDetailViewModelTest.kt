@@ -1,7 +1,11 @@
 package dev.yutakobayashi.tansu.ui.detail
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
+import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
 import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
@@ -17,10 +21,15 @@ import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.io.File
+import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -31,6 +40,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -76,8 +86,12 @@ class ImageDetailViewModelTest {
     runBlocking { folders.select(TREE) }
   }
 
+  private val viewModels = mutableListOf<ImageDetailViewModel>()
+
   @After
   fun tearDown() {
+    // 動いている処理を止めてから DB を閉じる。閉じた DB に触れた例外が、ほかのテストに漏れないようにする。
+    runBlocking { viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
     database.close()
     context.deleteDatabase(DATABASE)
     imageDirectory.deleteRecursively()
@@ -242,7 +256,66 @@ class ImageDetailViewModelTest {
   }
 
   private fun viewModel(hash: ContentHash) =
-    ImageDetailViewModel(hash, cards, folders::deleteCompletely)
+    ImageDetailViewModel(hash, cards, folders, queue, now = { TAKEN_AT }).also { viewModels += it }
+
+  /** 列に入れた画像と、どの状態から解析するかを記録する。解析はしない。 */
+  private val queue =
+    object : AnalysisQueue {
+      val enqueued = mutableListOf<Pair<String, AnalysisMode>>()
+      override val pending = MutableStateFlow(emptySet<String>())
+      override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
+
+      override fun enqueue(documentUri: String, mode: AnalysisMode) {
+        enqueued += documentUri to mode
+      }
+    }
+
+  @Test
+  fun addingABackSavesItAndAsksForAnotherAnalysisKeepingTheCards() = runBlocking {
+    // ADR 0016: 保存済みの名刺画像に裏を足すと、解析し直しを列に入れ、解析画面へ移る。名刺は残る。
+    val hash = saveFromFolder("山田 太郎")
+    val viewModel = viewModel(hash).also { it.awaitLoaded() }
+
+    viewModel.addBack(fakePage(BACK))
+
+    val event = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.events.first() } }
+    assertEquals(DOCUMENT, (event as ImageDetailEvent.Reanalyzing).image.uri)
+    assertEquals(listOf(DOCUMENT to AnalysisMode.Again), queue.enqueued)
+    assertEquals(2, access.documents.size)
+    assertNotNull(cards.backOf(hash))
+    assertEquals(1, cards.cards(hash).size)
+  }
+
+  @Test
+  fun backThatWasAddedButNotAnalyzedCanBeAnalyzedWithoutScanningAgain() = runBlocking {
+    // 裏を足したあと、解析し直しを入れる前にアプリが終わった状態。撮り直さずに解析し直せる。
+    val hash = saveFromFolder("山田 太郎")
+    folders.addBack(DOCUMENT, fakePage(BACK), TAKEN_AT)
+    val viewModel = viewModel(hash)
+    assertTrue(viewModel.awaitLoaded().hasUnanalyzedBack)
+
+    viewModel.addBack(fakePage(IMAGE))
+    assertTrue(queue.enqueued.isEmpty())
+    viewModel.analyzeAgain()
+
+    val event = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.events.first() } }
+    assertEquals(DOCUMENT, (event as ImageDetailEvent.Reanalyzing).image.uri)
+    assertEquals(listOf(DOCUMENT to AnalysisMode.Again), queue.enqueued)
+    assertEquals(2, access.documents.size)
+  }
+
+  @Test
+  fun addingABackWhenTheOriginalIsGoneReportsWhy() = runBlocking {
+    val hash = saveFromFolder("山田 太郎")
+    access.delete(DOCUMENT)
+    val viewModel = viewModel(hash).also { it.awaitLoaded() }
+
+    viewModel.addBack(fakePage(BACK))
+
+    val event = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.events.first() } }
+    assertEquals(ImageDetailEvent.AddBackFailed(BackAdditionFailure.OriginalMissing), event)
+    assertTrue(queue.enqueued.isEmpty())
+  }
 
   @Test
   fun deletingCompletelyRemovesTheCardsAndTheOriginal() = runBlocking {
@@ -286,5 +359,6 @@ class ImageDetailViewModelTest {
     const val DOCUMENT = "$TREE/document/$NAME"
     val IMAGE = pngBytes(40, 25)
     val BACK = pngBytes(41, 25)
+    val TAKEN_AT: LocalDateTime = LocalDateTime.of(2026, 12, 4, 9, 30, 5)
   }
 }

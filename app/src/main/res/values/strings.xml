@@ -89,6 +89,15 @@
     <string name="detail_delete_title">「%1$s」を削除しますか？</string>
     <string name="detail_delete_body">名刺を削除すると、書き出しにも含まれなくなります。元に戻せません。フォルダにある元の画像は削除しません。</string>
     <string name="detail_delete_body_last">この画像から保存した最後の名刺です。削除すると、この画像は「保存済み」からも消えます。元に戻せません。フォルダにある元の画像は削除しません。</string>
+    <string name="back_add_action">裏を撮って解析</string>
+    <string name="back_add_action_again">裏を撮って解析し直す</string>
+    <string name="back_analyze_again">表と裏で解析し直す</string>
+    <string name="back_add_not_writable">フォルダに書き込めないため、裏を保存できません。ホームでフォルダを選び直し、書き込みを許可してください。</string>
+    <string name="back_add_original_missing">フォルダに元の写真が無いため、裏を追加できません。</string>
+    <string name="back_add_failed">裏を保存できませんでした。もう一度お試しください。</string>
+    <plurals name="review_replaces_saved">
+        <item quantity="other">保存すると、この写真から保存済みの名刺 %1$d 件を置き換えます。</item>
+    </plurals>
     <string name="image_delete_action">写真ごと削除</string>
     <string name="image_delete_title">この写真を完全に削除しますか？</string>
     <string name="image_delete_body">フォルダの写真（両面なら表と裏）と、この写真から保存した名刺を削除します。書き出しにも含まれなくなります。元に戻せません。</string>

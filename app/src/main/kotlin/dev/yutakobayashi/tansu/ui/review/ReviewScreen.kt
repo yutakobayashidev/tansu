@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,7 +73,9 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.ui.common.DeleteImageAction
+import dev.yutakobayashi.tansu.ui.common.canCaptureBack
 import dev.yutakobayashi.tansu.ui.common.failureMessage
+import dev.yutakobayashi.tansu.ui.common.rememberBackCapture
 import dev.yutakobayashi.tansu.ui.home.FolderThumbnails
 import dev.yutakobayashi.tansu.ui.home.SettingsRequiredNotice
 import dev.yutakobayashi.tansu.ui.settings.AnalysisAuthMethodNotice
@@ -111,6 +114,15 @@ fun ReviewScreen(
     deletionFailure?.failureMessage()?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
     if (deletionFailure != null) viewModel.onDeletionFailureShown()
   }
+  val backFailure by viewModel.backFailure.collectAsStateWithLifecycle()
+  LaunchedEffect(backFailure) {
+    backFailure?.let {
+      Toast.makeText(context, it.message(), Toast.LENGTH_LONG).show()
+      viewModel.onBackFailureShown()
+    }
+  }
+  val captureBack = rememberBackCapture(onCaptured = viewModel::addBack, onFailed = viewModel::onBackScanFailed)
+  val canCaptureBack = canCaptureBack()
   val images = remember(container) { FolderThumbnails(container.folderAccess, Dispatchers.IO) }
   LaunchedEffect(state) {
     when (val current = state) {
@@ -130,6 +142,7 @@ fun ReviewScreen(
     onSelect = viewModel::select,
     onSave = viewModel::save,
     onDeleteImage = viewModel::deleteImage,
+    onAddBack = if (canCaptureBack) captureBack else null,
     loadImage = { sizePx -> images.load(FolderImage(documentUri, displayName, null, null), sizePx) },
     loadBackImage = remember(backImage) { backImage?.let { back -> { sizePx: Int -> images.load(back, sizePx) } } },
     modifier = modifier,
@@ -149,6 +162,8 @@ internal fun ReviewScreen(
   onSave: () -> Unit,
   modifier: Modifier = Modifier,
   onDeleteImage: () -> Unit = {},
+  /** 裏を撮って解析する（ADR 0016）。スキャナを使えない端末では `null` にし、ボタンを出さない。 */
+  onAddBack: (() -> Unit)? = null,
   loadImage: ImageLoader = { null },
   /** 両面の名刺（ADR 0014）の裏を読み込む関数。片面なら `null`。 */
   loadBackImage: ImageLoader? = null,
@@ -187,6 +202,29 @@ internal fun ReviewScreen(
           LabeledImage(R.string.detail_front, loadImage, Modifier.weight(1f).testTag(ReviewTestTags.IMAGE))
           LabeledImage(R.string.detail_back, loadBackImage, Modifier.weight(1f).testTag(ReviewTestTags.BACK_IMAGE))
         }
+      }
+      // 片面の画像には、裏を後から足せる（ADR 0016）。足すと、表と裏で解析する。
+      val canAddBack =
+        state is ReviewUiState.NotAnalyzed || (state is ReviewUiState.Reviewing && !state.isSaving)
+      if (onAddBack != null && loadBackImage == null && canAddBack) {
+        OutlinedButton(
+          onClick = onAddBack,
+          enabled = isSettingsComplete,
+          modifier = Modifier.fillMaxWidth().testTag(ReviewTestTags.ADD_BACK),
+        ) {
+          Text(
+            stringResource(
+              if (state is ReviewUiState.Reviewing) R.string.back_add_action_again else R.string.back_add_action
+            )
+          )
+        }
+      }
+      if (state is ReviewUiState.Reviewing && state.replaces > 0) {
+        Text(
+          pluralStringResource(R.plurals.review_replaces_saved, state.replaces, state.replaces),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag(ReviewTestTags.REPLACES_NOTICE),
+        )
       }
       Box(Modifier.weight(1f).fillMaxWidth()) {
         when (state) {
@@ -563,6 +601,8 @@ object ReviewTestTags {
   const val BACK = "review_back"
   const val IMAGE = "review_image"
   const val BACK_IMAGE = "review_back_image"
+  const val ADD_BACK = "review_add_back"
+  const val REPLACES_NOTICE = "review_replaces_notice"
   const val ANALYZE_BUTTON = "review_analyze_button"
   const val ANALYZING = "review_analyzing"
   const val FAILURE = "review_failure"

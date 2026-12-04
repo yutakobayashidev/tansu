@@ -3,6 +3,7 @@ package dev.yutakobayashi.tansu.ui.home
 import android.content.Context
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.capture.FakeDocumentScanner
@@ -279,7 +280,7 @@ class HomeViewModelTest {
     override val pending = MutableStateFlow(emptySet<String>())
     override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-    override fun enqueue(documentUri: String, retryFailed: Boolean) {
+    override fun enqueue(documentUri: String, mode: AnalysisMode) {
       enqueued += documentUri
       pending.value = pending.value + documentUri
     }

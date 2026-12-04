@@ -136,9 +136,18 @@ class CardRepository(
     dao.savedCards().map { it.toDomain() }
   }
 
-  /** `未解析` または `失敗` の解析を `解析中` にする。 */
-  suspend fun startAnalysis(sourceImage: ContentHash): Unit = write {
-    transition(sourceImage, from = listOf(NOT_ANALYZED, FAILED), to = ANALYZING)
+  /**
+   * `未解析` または `失敗` の解析を `解析中` にする。
+   *
+   * [again] が真なら、`確認待ち`・`完了` の解析も `解析中` に戻し、解析し直す（ADR 0016）。
+   * 確認待ちだった候補は捨てる。保存済みの名刺は、解析し直した結果を確定するまで残す。
+   */
+  suspend fun startAnalysis(sourceImage: ContentHash, again: Boolean = false): Unit = write {
+    database.withTransaction {
+      val from = if (again) listOf(NOT_ANALYZED, FAILED, AWAITING_REVIEW, COMPLETED) else listOf(NOT_ANALYZED, FAILED)
+      transition(sourceImage, from = from, to = ANALYZING)
+      if (again) dao.deleteCandidates(sourceImage.value)
+    }
   }
 
   /**
@@ -153,7 +162,9 @@ class CardRepository(
       }
       database.withTransaction {
         transition(sourceImage, from = listOf(ANALYZING), to = AWAITING_REVIEW)
-        dao.setCandidateCount(sourceImage.value, candidates.size)
+        // 保存済みの名刺があるのは、解析し直したとき（ADR 0016）。その名刺の `PHOTO` の有無を決める件数は、
+        // 解析し直した結果を確定するまで変えない。
+        if (dao.cardCount(sourceImage.value) == 0) dao.setCandidateCount(sourceImage.value, candidates.size)
         dao.insertCandidates(candidates.mapIndexed { index, candidate -> candidate.toEntity(index) })
       }
     }
@@ -167,12 +178,24 @@ class CardRepository(
    * `確認待ち` の解析のレビューを終え、確定した [cards] を保存して `完了` にする。
    *
    * 名刺画像を参照する名刺が 0 件なら、名刺画像と解析を消し、複製したファイルも削除する。
+   *
+   * 解析し直した名刺画像（ADR 0016）に保存済みの名刺があれば、[cards] で置き換える。氏名（`FN` か `fn_alt`）が
+   * 一致する名刺は `UID` を引き継ぎ、連絡先アプリへ取り込み直したときに同じ人が 2 件にならないようにする。
+   * [cards] が 0 件なら置き換えず、保存済みの名刺を残す。「保存せずに閉じる」で名刺を失わせない。
    */
   suspend fun completeReview(sourceImage: ContentHash, cards: List<Card>): ReviewOutcome = write {
     val discarded = database.withTransaction {
+      val reviewed = dao.candidates(sourceImage.value).size
       transition(sourceImage, from = listOf(AWAITING_REVIEW), to = COMPLETED)
       dao.deleteCandidates(sourceImage.value)
-      dao.insertCards(cards.map { it.toEntity(sourceImage) })
+      val previous = dao.cards(sourceImage.value).map { it.toDomain() }
+      if (previous.isEmpty() || cards.isNotEmpty()) {
+        if (previous.isNotEmpty()) {
+          dao.deleteCards(sourceImage.value)
+          dao.setCandidateCount(sourceImage.value, reviewed)
+        }
+        dao.insertCards(cards.keepingUidsOf(previous).map { it.toEntity(sourceImage) })
+      }
       discardIfUnreferenced(sourceImage)
     }
     discarded.forEach(::deleteFiles)
@@ -206,7 +229,11 @@ class CardRepository(
       discardIfUnreferenced(sourceImage)
     }
     discarded.forEach(::deleteFiles)
-    if (discarded.isEmpty()) CardDeletionOutcome.CardsRemain else CardDeletionOutcome.SourceImageDiscarded
+    when {
+      discarded.isNotEmpty() -> CardDeletionOutcome.SourceImageDiscarded
+      dao.cardCount(sourceImage.value) == 0 -> CardDeletionOutcome.NoCardsLeft
+      else -> CardDeletionOutcome.CardsRemain
+    }
   }
 
   /**
@@ -223,7 +250,7 @@ class CardRepository(
           emptyList()
         } else {
           dao.deleteCards(sourceImage.value)
-          discardIfUnreferenced(sourceImage)
+          discardIfUnreferenced(sourceImage, force = true)
         }
       dao.deleteTwoSided(sourceImage.value)
       removed
@@ -248,8 +275,11 @@ class CardRepository(
    * 複製のファイルは、呼び出し側がトランザクションをコミットしてから消す。巻き戻ったときに、
    * 行が残っているのにファイルだけが無い状態を作らないためである。表と裏の組の記録は消さない。
    */
-  private suspend fun discardIfUnreferenced(sourceImage: ContentHash): List<SourceImage> {
+  private suspend fun discardIfUnreferenced(sourceImage: ContentHash, force: Boolean = false): List<SourceImage> {
     if (dao.cardCount(sourceImage.value) != 0) return emptyList()
+    // 解析し直している最中か、その確認待ち（ADR 0016）なら、名刺画像と候補を残す。確認の続きができる。
+    val status = dao.analysis(sourceImage.value)?.status
+    if (!force && (status == ANALYZING || status == AWAITING_REVIEW)) return emptyList()
     val image = checkNotNull(dao.sourceImage(sourceImage.value)).toDomain()
     dao.deleteSourceImage(sourceImage.value)
     val back = dao.backOf(sourceImage.value)?.let { discardBackIfUnreferenced(it, sourceImage.value) }
@@ -274,6 +304,30 @@ class CardRepository(
   private fun deleteFiles(image: SourceImage) {
     files.delete(image.copiedFile)
     sharedImages.delete(image.copiedFile)
+  }
+
+  /** 氏名が [previous] の名刺と一致する名刺に、その `UID` を引き継ぐ。[previous] の名刺は 1 回ずつしか使わない。 */
+  private fun List<Card>.keepingUidsOf(previous: List<Card>): List<Card> {
+    val remaining = previous.toMutableList()
+    return map { card ->
+      val keys = card.nameKeys()
+      val match = remaining.firstOrNull { old -> old.nameKeys().any { it in keys } } ?: return@map card
+      remaining -= match
+      Card.of(match.uid, card.fn, card.details)
+    }
+  }
+
+  private fun Card.nameKeys(): Set<String> =
+    listOfNotNull(fn.value, details.fnAlt?.value).mapTo(HashSet()) { it.filterNot(Char::isWhitespace).lowercase() }
+
+  /**
+   * 表 [front] に、後から撮った裏 [back] を結び付ける（ADR 0016）。既に裏があれば置き換える。
+   */
+  suspend fun attachBack(front: ContentHash, back: ContentHash): Unit = write {
+    require(front != back) { "The back must differ from the front" }
+    database.withTransaction {
+      if (dao.replaceBack(front.value, back.value) == 0) dao.insertTwoSided(TwoSidedCardEntity(front.value, back.value))
+    }
   }
 
   private suspend fun <T> write(block: suspend () -> T): T =
@@ -321,6 +375,11 @@ enum class CardDeletionOutcome {
 
   /** 名刺が 0 件になったため、名刺画像の複製を削除した。フォルダの原本は残っている。 */
   SourceImageDiscarded,
+
+  /**
+   * 名刺は 0 件になったが、名刺画像は残した。解析し直している最中か、その確認待ちである（ADR 0016）。
+   */
+  NoCardsLeft,
 }
 
 /**

@@ -4,12 +4,14 @@ import android.content.Context
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.SequentialAnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
+import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -25,15 +27,19 @@ import dev.yutakobayashi.tansu.domain.Attention
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.MockAnalysisServer
+import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.io.File
 import java.security.MessageDigest
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -43,6 +49,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -91,13 +98,19 @@ class ReviewViewModelTest {
     credentials = api.credentials
   }
 
+  private val viewModels = mutableListOf<ReviewViewModel>()
+
   @After
   fun tearDown() {
+    // 動いている処理を止めてから DB を閉じる。閉じた DB に触れた例外が、ほかのテストに漏れないようにする。
+    runBlocking {
+      queueScope.coroutineContext.job.cancelAndJoin()
+      viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+    }
     database.close()
     context.deleteDatabase(DATABASE)
     imageDirectory.deleteRecursively()
     Dispatchers.resetMain()
-    queueScope.cancel()
   }
 
   /** 解析の列を動かすスコープ。アプリではプロセスと同じ寿命で、画面を離れても解析が続く。 */
@@ -109,7 +122,86 @@ class ReviewViewModelTest {
   private fun queue() = SequentialAnalysisQueue(folders, runner(), queueScope)
 
   private fun viewModel(queue: AnalysisQueue = queue()): ReviewViewModel =
-    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue)
+    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue).also { viewModels += it }
+
+  @Test
+  fun addingABackAnalyzesTheFrontAndTheBackInOneRequest() = runBlocking {
+    // ADR 0016: 片面の画像に裏を足すと、表と裏を 1 回の要求で解析する。
+    folders.select(TREE)
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    viewModel.addBack(fakePage(OTHER_IMAGE))
+
+    assertTrue(viewModel.await { it is ReviewUiState.Reviewing || it is ReviewUiState.NotAnalyzed } is ReviewUiState.Reviewing)
+    assertEquals(1, api.requestCount)
+    assertNotNull(cards.backImage(HASH))
+    assertNotNull(viewModel.backImage.value)
+    assertEquals(2, Regex("image_url").findAll(api.takeRequest().body.readUtf8()).count() / 2)
+  }
+
+  @Test
+  fun addingABackToAReviewedImageReplacesTheSavedCardsOnSave() = runBlocking {
+    // ADR 0016: 保存済みの名刺は、解析し直した結果を保存した時点で置き換える。氏名が同じなら UID を引き継ぐ。
+    folders.select(TREE)
+    val queue = queue()
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    viewModel(queue).also { it.await { state -> state is ReviewUiState.NotAnalyzed } }.run {
+      analyzeAndReview()
+      saveAndAwait()
+    }
+    val saved = cards.cards(HASH).single()
+    folders.addBack(DOCUMENT, fakePage(OTHER_IMAGE), LocalDateTime.of(2026, 12, 4, 10, 0, 0))
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    queue.enqueue(DOCUMENT, AnalysisMode.Again)
+
+    val reopened = viewModel(queue)
+    val reviewing = reopened.await { it is ReviewUiState.Reviewing } as ReviewUiState.Reviewing
+    assertEquals(1, reviewing.replaces)
+    assertEquals(listOf(saved), cards.cards(HASH))
+    reopened.saveAndAwait()
+
+    val replaced = cards.cards(HASH).single()
+    assertEquals(saved.uid, replaced.uid)
+    assertEquals(2, api.requestCount)
+  }
+
+  @Test
+  fun addingABackWithoutWritePermissionKeepsTheStateAndReportsWhy() = runBlocking {
+    folders.select(TREE)
+    access.writable.clear()
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+
+    viewModel.addBack(fakePage(OTHER_IMAGE))
+
+    val failure = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.backFailure.first { it != null } } }
+    assertEquals(BackAdditionFailure.NotWritable, failure)
+    assertEquals(ReviewUiState.NotAnalyzed(), viewModel.await { it !is ReviewUiState.Analyzing })
+    assertEquals(0, api.requestCount)
+  }
+
+  @Test
+  fun queueAnalyzesACompletedImageAgainOnlyWhenAsked() = runBlocking {
+    // ADR 0016: 裏を足したときだけ、保存済みの画像を解析し直す。保存済みの名刺は残す。
+    val queue = queue()
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    val viewModel = viewModel(queue).also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    viewModel.analyzeAndReview()
+    viewModel.saveAndAwait()
+    val saved = cards.cards(HASH)
+
+    queue.enqueue(DOCUMENT, AnalysisMode.Retry)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+    assertEquals(1, api.requestCount)
+
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    queue.enqueue(DOCUMENT, AnalysisMode.Again)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+
+    assertEquals(2, api.requestCount)
+    assertTrue(cards.analysis(HASH)!!.status is AnalysisStatus.AwaitingReview)
+    assertEquals(saved, cards.cards(HASH))
+  }
 
   @Test
   fun deletingTheImageRemovesItFromTheFolderAndClosesTheScreen() = runBlocking {
@@ -146,7 +238,7 @@ class ReviewViewModelTest {
         override val pending = MutableStateFlow(setOf(DOCUMENT))
         override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-        override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+        override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
       }
     val viewModel = viewModel(queue).also { it.await { state -> state is ReviewUiState.Analyzing } }
 
@@ -186,7 +278,7 @@ class ReviewViewModelTest {
       override val pending = MutableStateFlow(emptySet<String>())
       override val failures = MutableStateFlow(mapOf(DOCUMENT to failure))
 
-      override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+      override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
     }
 
   @Test
@@ -247,7 +339,7 @@ class ReviewViewModelTest {
         override val pending = MutableStateFlow(setOf(DOCUMENT))
         override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-        override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+        override fun enqueue(documentUri: String, mode: AnalysisMode) = Unit
       }
     val viewModel = viewModel(queue)
     assertEquals(ReviewUiState.Analyzing, viewModel.await { it !is ReviewUiState.Loading })

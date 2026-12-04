@@ -2,15 +2,25 @@ package dev.yutakobayashi.tansu.ui.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
+import dev.yutakobayashi.tansu.data.capture.CapturedPage
 import dev.yutakobayashi.tansu.data.card.CardDeletionOutcome
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImage
+import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
+import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.ImageDeletion
+import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.Uid
+import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.io.File
+import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 画像詳細の状態。 */
 sealed interface ImageDetailUiState {
@@ -37,7 +48,17 @@ sealed interface ImageDetailUiState {
     val cards: List<Card>,
     val isDeleting: Boolean = false,
     val backFile: File? = null,
-  ) : ImageDetailUiState
+    /** 解析し直している最中か（ADR 0016）。その間は、削除も裏の追加も受け付けない。 */
+    val isAnalyzing: Boolean = false,
+    /**
+     * 裏を足したのに、まだ表と裏で解析していないか（ADR 0016）。解析し直しを入れる前にアプリが終わったときなどに
+     * 起きる。撮り直さずに、解析し直せるようにする。
+     */
+    val hasUnanalyzedBack: Boolean = false,
+  ) : ImageDetailUiState {
+    /** 操作を受け付けない状態か。 */
+    val isBusy: Boolean get() = isDeleting || isAnalyzing
+  }
 
   /** 最後の名刺を削除し、名刺画像の複製も削除した。画面を閉じる。 */
   data object Discarded : ImageDetailUiState
@@ -56,6 +77,11 @@ sealed interface ImageDetailEvent {
 
   /** フォルダの画像ごとの削除ができなかった。[reason] は [ImageDeletion.Deleted] 以外。 */
   data class DeleteCompletelyFailed(val reason: ImageDeletion) : ImageDetailEvent
+
+  /** 裏を足し、解析し直し始めた（ADR 0016）。[image] の解析画面へ移る。 */
+  data class Reanalyzing(val image: FolderImage) : ImageDetailEvent
+
+  data class AddBackFailed(val reason: BackAdditionFailure) : ImageDetailEvent
 }
 
 /**
@@ -67,8 +93,10 @@ sealed interface ImageDetailEvent {
 class ImageDetailViewModel(
   private val sourceImage: ContentHash,
   private val cards: CardRepository,
-  /** 名刺画像を、フォルダの画像ごと完全に消す（ADR 0016）。`FolderRepository.deleteCompletely` を渡す。 */
-  private val deleteImage: suspend (ContentHash) -> ImageDeletion,
+  private val folders: FolderRepository,
+  /** 解析を実行する列。裏を足したとき（ADR 0016）に、解析し直しを入れる。 */
+  private val analysisQueue: AnalysisQueue = AnalysisQueue.None,
+  private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
   private val _state = MutableStateFlow<ImageDetailUiState>(ImageDetailUiState.Loading)
   val state: StateFlow<ImageDetailUiState> = _state.asStateFlow()
@@ -77,20 +105,27 @@ class ImageDetailViewModel(
   val events: Flow<ImageDetailEvent> = _events.receiveAsFlow()
 
   init {
-    viewModelScope.launch { _state.value = load() }
+    viewModelScope.launch {
+      _state.value = load()
+      pendingBack?.let { page ->
+        pendingBack = null
+        addBack(page)
+      }
+    }
   }
 
   /** 名刺 [uid] を削除する。削除の途中なら何もしない。 */
   fun delete(uid: Uid) {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting || current.cards.none { it.uid == uid }) return
+    if (current.isBusy || current.cards.none { it.uid == uid }) return
     _state.value = current.copy(isDeleting = true)
     viewModelScope.launch {
       _state.value =
         try {
           when (cards.deleteCard(sourceImage, uid)) {
             CardDeletionOutcome.CardsRemain -> load()
-            CardDeletionOutcome.SourceImageDiscarded -> ImageDetailUiState.Discarded
+            CardDeletionOutcome.SourceImageDiscarded,
+            CardDeletionOutcome.NoCardsLeft -> ImageDetailUiState.Discarded
           }
         } catch (e: CancellationException) {
           throw e
@@ -104,12 +139,12 @@ class ImageDetailViewModel(
   /** フォルダの画像ごと、この名刺画像と保存した名刺を完全に削除する。削除の途中なら何もしない。 */
   fun deleteCompletely() {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting) return
+    if (current.isBusy) return
     _state.value = current.copy(isDeleting = true)
     viewModelScope.launch {
       val result =
         try {
-          deleteImage(sourceImage)
+          folders.deleteCompletely(sourceImage)
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
@@ -125,10 +160,65 @@ class ImageDetailViewModel(
     }
   }
 
+  /**
+   * 片面の名刺画像に、後から撮った裏 [page] を足し、表と裏で解析し直す（ADR 0016）。
+   *
+   * 保存済みの名刺は、解析し直した結果を確認して保存するまで残る。既に裏があるときと、削除の途中は何もしない。
+   */
+  fun addBack(page: CapturedPage) {
+    if (_state.value == ImageDetailUiState.Loading) {
+      // スキャナを開いている間に画面が作り直されると、結果は読み込みより先に届く。読み込みの後で足す。
+      pendingBack = page
+      return
+    }
+    val current = _state.value as? ImageDetailUiState.Loaded ?: return
+    if (current.isBusy || current.backFile != null || current.hasUnanalyzedBack) return
+    reanalyze(current) { original -> folders.addBack(original.uri, page, now()) }
+  }
+
+  /** 足してある裏と表で、解析し直す（ADR 0016）。裏を足したのに解析していないときだけ使える。 */
+  fun analyzeAgain() {
+    val current = _state.value as? ImageDetailUiState.Loaded ?: return
+    if (current.isBusy || !current.hasUnanalyzedBack) return
+    reanalyze(current) {}
+  }
+
+  /** [prepare] を済ませてから解析し直しを列に入れ、解析画面へ移らせる。 */
+  private fun reanalyze(current: ImageDetailUiState.Loaded, prepare: suspend (FolderImage) -> Unit) {
+    _state.value = current.copy(isDeleting = true)
+    viewModelScope.launch {
+      val event =
+        try {
+          val original = folders.documentOf(sourceImage)
+          if (original == null) {
+            ImageDetailEvent.AddBackFailed(BackAdditionFailure.OriginalMissing)
+          } else {
+            // 裏を保存したら、必ず解析し直しを列に入れる。途中で画面を離れても、裏だけが足された状態で止めない。
+            withContext(NonCancellable) {
+              prepare(original)
+              analysisQueue.enqueue(original.uri, AnalysisMode.Again)
+            }
+            ImageDetailEvent.Reanalyzing(original)
+          }
+        } catch (_: FolderNotWritableException) {
+          ImageDetailEvent.AddBackFailed(BackAdditionFailure.NotWritable)
+        } catch (_: Exception) {
+          ImageDetailEvent.AddBackFailed(BackAdditionFailure.Failed)
+        }
+      _events.send(event)
+      _state.value = load()
+    }
+  }
+
+  /** スキャナを開けなかった。 */
+  fun onBackScanFailed() {
+    viewModelScope.launch { _events.send(ImageDetailEvent.AddBackFailed(BackAdditionFailure.ScanFailed)) }
+  }
+
   /** 名刺画像の複製を共有シートへ渡す。 */
   fun share() {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting) return
+    if (current.isBusy) return
     viewModelScope.launch {
       val event =
         try {
@@ -147,6 +237,16 @@ class ImageDetailViewModel(
     val saved = cards.cards(sourceImage)
     if (saved.isEmpty()) return ImageDetailUiState.Missing
     val back = cards.backImage(sourceImage)
-    return ImageDetailUiState.Loaded(cards.file(image), saved, backFile = back?.let(cards::file))
+    return ImageDetailUiState.Loaded(
+      cards.file(image),
+      saved,
+      backFile = back?.let(cards::file),
+      isAnalyzing = cards.analysis(sourceImage)?.status == AnalysisStatus.Analyzing,
+      // 組は記録したが、裏をまだ取り込んでいない。裏は、表と一緒に解析するときに取り込む。
+      hasUnanalyzedBack = back == null && cards.backOf(sourceImage) != null,
+    )
   }
+
+  /** 読み込みが終わる前に届いた、スキャナの結果。 */
+  private var pendingBack: CapturedPage? = null
 }
