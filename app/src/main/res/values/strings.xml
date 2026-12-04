@@ -35,6 +35,8 @@
     <string name="review_warning">形式が正しくない可能性のあるメールアドレスがあります。そのまま保存できます。</string>
     <string name="review_same_fn">同じ氏名の候補が、この画像に複数あります。統合はしないので、保存するものを選んでください。</string>
     <string name="review_empty_value">（空）</string>
+    <string name="review_qr_mark">QR</string>
+    <string name="review_from_qr">QR コードから読んだ値</string>
     <string name="property_fn">氏名</string>
     <string name="property_fn_alt">別表記</string>
     <string name="property_n">姓名の構成</string>

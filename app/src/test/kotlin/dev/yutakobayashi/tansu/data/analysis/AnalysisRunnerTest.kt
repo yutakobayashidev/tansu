@@ -7,9 +7,12 @@ import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
 import dev.yutakobayashi.tansu.data.card.TansuDatabase
+import dev.yutakobayashi.tansu.data.qr.QrCode
+import dev.yutakobayashi.tansu.data.qr.QrCodeScanner
 import dev.yutakobayashi.tansu.data.settings.AnalysisCredentials
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
+import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.FakeAnalysisClient
@@ -71,8 +74,8 @@ class AnalysisRunnerTest {
 
   private fun runner() = AnalysisRunner(repository, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
 
-  private fun runner(client: AnalysisClient) =
-    AnalysisRunner(repository, { credentials?.let { client } }, ioDispatcher = Dispatchers.IO)
+  private fun runner(client: AnalysisClient, qrCodeScanner: QrCodeScanner = QrCodeScanner.NONE) =
+    AnalysisRunner(repository, { credentials?.let { client } }, qrCodeScanner = qrCodeScanner, ioDispatcher = Dispatchers.IO)
 
   private suspend fun importImage(): ContentHash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
 
@@ -179,6 +182,45 @@ class AnalysisRunnerTest {
     job.cancelAndJoin()
 
     assertEquals(AnalysisStatus.Failed, repository.analysis(hash)!!.status)
+  }
+
+  @Test
+  fun qrCodeIsReadOnDeviceBeforeSendingAndOverlaysTheCandidate() = runTest {
+    val hash = importImage()
+    val client = FakeAnalysisClient().enqueue(AnalysisFixture.AlternateScriptName)
+    var scannedBeforeSending: Boolean? = null
+    val scanner = QrCodeScanner { image ->
+      scannedBeforeSending = client.callCount == 0
+      assertArrayEquals(IMAGE, image)
+      listOf(QrCode.Contact("MECARD:N:検証,花子;TEL:090-0000-0000;EMAIL:hanako@example.com;;"))
+    }
+
+    val result = runner(client, scanner).run(hash) as AnalysisRunResult.Read
+
+    assertEquals(true, scannedBeforeSending)
+    assertEquals(1, client.callCount)
+    val candidate = result.candidates.single()
+    assertEquals(listOf("090-0000-0000"), candidate.details.tel.map { it.value })
+    assertEquals(listOf("hanako@example.com"), candidate.details.email.map { it.value })
+    assertTrue(candidate.isFromQr(CardField.Email, candidate.details.email.single()))
+    // 保存するのは重ねた後の値。QR の印はレビューの間だけ使い、保存しない。
+    val stored = (repository.analysis(hash)!!.status as AnalysisStatus.AwaitingReview).candidates.single()
+    assertEquals(candidate.details, stored.details)
+    assertEquals(emptySet<Any>(), stored.qrValues)
+  }
+
+  @Test
+  fun qrScanFailureContinuesTheAnalysisWithoutQr() = runTest {
+    val hash = importImage()
+    val client = FakeAnalysisClient().enqueue(AnalysisFixture.AlternateScriptName)
+    val unavailable = QrCodeScanner { throw IllegalStateException("Google Play services unavailable") }
+
+    val result = runner(client, unavailable).run(hash) as AnalysisRunResult.Read
+
+    assertEquals(1, client.callCount)
+    assertEquals(listOf("hanako.kensho@example.jp"), result.candidates.single().details.email.map { it.value })
+    assertEquals(emptySet<Any>(), result.candidates.single().qrValues)
+    assertTrue(repository.analysis(hash)!!.status is AnalysisStatus.AwaitingReview)
   }
 
   private companion object {

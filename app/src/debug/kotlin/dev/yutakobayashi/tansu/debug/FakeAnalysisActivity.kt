@@ -14,6 +14,8 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisClientResult
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.ReadCard
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
+import dev.yutakobayashi.tansu.data.qr.QrCode
+import dev.yutakobayashi.tansu.data.qr.QrCodeScanner
 import kotlinx.coroutines.launch
 
 /**
@@ -30,7 +32,13 @@ import kotlinx.coroutines.launch
  * ```
  *
  * `fixture` は `three-people`（3 人）、`needs-attention`（`FN` 空と形式不正の `EMAIL`）、
- * `same-fn`（`FN` が一致する 2 人）、`no-card`（該当なし）、`alternate-script`（氏名を漢字とローマ字で併記した 1 人）。
+ * `same-fn`（`FN` が一致する 2 人）、`no-card`（該当なし）、`alternate-script`（氏名を漢字とローマ字で併記した 1 人）、
+ * `qr-card`（`.maestro/fixtures/qr/card-qr.jpg` の読み取り。`EMAIL` を読み違え、携帯と URL を落とした 1 人）。
+ * QR コードの読み取りは差し替えないので、`qr-card` は QR 入りの画像と組み合わせると QR の値が重なる。
+ *
+ * `qr=card-qr` を足すと、QR コードの読み取りも ML Kit を使わず、`card-qr.jpg` の QR と同じ vCard を返す偽物にする。
+ * ML Kit のモデルを取得できない端末（Google Play ストアの無いエミュレータなど）で、QR の印を確かめるのに使う。
+ * 付けなければ ML Kit で読む。
  * 値はすべて架空。
  *
  * `fixture` の代わりに `failure` を渡すと、読み取り結果ではなくその失敗を返す。値は `usage-limit`（利用上限）、
@@ -41,6 +49,7 @@ class FakeAnalysisActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     val fixture = intent.data?.getQueryParameter("fixture")
     val failure = intent.data?.getQueryParameter("failure")
+    val qr = intent.data?.getQueryParameter("qr")
     val name = failure ?: fixture
     lifecycleScope.launch {
       val result = runCatching {
@@ -49,7 +58,8 @@ class FakeAnalysisActivity : ComponentActivity() {
             AnalysisClientResult.Failed(requireNotNull(FAILURES[failure]) { "Unknown failure: $failure" })
           } else {
             AnalysisClientResult.Read(requireNotNull(FIXTURES[fixture]) { "Unknown fixture: $fixture" })
-          }
+          },
+          qr?.let { requireNotNull(QR_FIXTURES[it]) { "Unknown QR fixture: $it" } },
         )
       }
       result.exceptionOrNull()?.let { Log.e(TAG, "Failed to install fake analysis $name", it) }
@@ -65,7 +75,7 @@ class FakeAnalysisActivity : ComponentActivity() {
     }
   }
 
-  private suspend fun install(analysisResult: AnalysisClientResult) {
+  private suspend fun install(analysisResult: AnalysisClientResult, qrCodes: List<QrCode>?) {
     val container = appContainer
     val settings = container.byoSettingsRepository
     if (!settings.summary.value.isComplete) {
@@ -74,6 +84,7 @@ class FakeAnalysisActivity : ComponentActivity() {
     // SIWC を選んでいてもレビュー画面の解析ボタンを押せるよう、設定を済ませた BYO を選ぶ。
     container.authMethodSelection.select(ByoAuthMethod.ID)
     container.analysisClientOverride = AnalysisClientProvider { AnalysisClient { analysisResult } }
+    container.qrCodeScannerOverride = qrCodes?.let { codes -> QrCodeScanner { codes } }
   }
 
   private companion object {
@@ -111,6 +122,34 @@ class FakeAnalysisActivity : ComponentActivity() {
         "same-fn" to listOf(card("山田 太郎", "株式会社サンプル商事"), card("山田 太郎", "架空大学")),
         "no-card" to emptyList(),
         "alternate-script" to listOf(card("検証 花子", "株式会社見本システムズ", fnAlt = "Hanako Kensho")),
+        "qr-card" to
+          listOf(
+            card("検証 花子", "株式会社見本システムズ", listOf("hanako.kensh0@example.com"), fnAlt = "Hanako Kensho")
+          ),
+      )
+
+    /** `.maestro/fixtures/qr/card-qr.jpg` の QR に入っている vCard。 */
+    val QR_FIXTURES =
+      mapOf(
+        "card-qr" to
+          listOf(
+            QrCode.Contact(
+              listOf(
+                  "BEGIN:VCARD",
+                  "VERSION:3.0",
+                  "FN:検証 花子",
+                  "N:検証;花子;;;",
+                  "ORG:株式会社見本システムズ;開発部",
+                  "TITLE:主任",
+                  "TEL;TYPE=work,voice:03-0000-0000",
+                  "TEL;TYPE=cell:090-0000-0000",
+                  "EMAIL:hanako.kensho@example.com",
+                  "URL:https://example.com/",
+                  "END:VCARD",
+                )
+                .joinToString("\r\n")
+            )
+          )
       )
 
     val FAILURES =

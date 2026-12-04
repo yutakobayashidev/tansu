@@ -1,18 +1,27 @@
 package dev.yutakobayashi.tansu.data.analysis
 
 import dev.yutakobayashi.tansu.data.card.CardRepository
+import dev.yutakobayashi.tansu.data.qr.QrCode
+import dev.yutakobayashi.tansu.data.qr.QrCodeScanner
+import dev.yutakobayashi.tansu.data.qr.QrOverlay
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CardDetails
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.SocialProfile
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface AnalysisRunResult {
-  /** 読み取り結果を記録し、解析は `確認待ち` になった。候補が 0 件なら該当なし。 */
+  /**
+   * 読み取り結果を記録し、解析は `確認待ち` になった。候補が 0 件なら該当なし。
+   *
+   * [candidates] は QR コードの値を重ねた後のもので、QR から読んだ値の印（[Candidate.qrValues]）を持つ。
+   */
   data class Read(val candidates: List<Candidate>) : AnalysisRunResult
 
   /** 解析は `失敗` になった。 */
@@ -28,11 +37,15 @@ sealed interface AnalysisRunResult {
  * 解析クライアントは、設定済みの認証方式から [clientProvider] 経由で受け取る。資格情報の型やプロトコルは
  * 参照しない（ADR 0007）。1 回の [run] で HTTP リクエストを高々 1 回だけ送る。自動リトライはしない。
  * 再試行は、利用者の操作で `失敗` の解析に対してもう一度 [run] を呼ぶことで行う。
+ *
+ * 送信の前に、送る画像の QR コードを [qrCodeScanner] で端末内で読み、読み取り結果に重ねる（ADR 0013）。
+ * QR を読めなくても解析は続ける。
  */
 class AnalysisRunner(
   private val repository: CardRepository,
   private val clientProvider: AnalysisClientProvider,
   private val imagePreparer: AnalysisImagePreparer = AnalysisImagePreparer(),
+  private val qrCodeScanner: QrCodeScanner = QrCodeScanner.NONE,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
   /** `未解析` または `失敗` の解析を実行する。 */
@@ -40,11 +53,14 @@ class AnalysisRunner(
     val client = clientProvider.analysisClient() ?: return AnalysisRunResult.NotConfigured
     val image = checkNotNull(repository.sourceImage(sourceImage)) { "Source image $sourceImage is missing" }
     repository.startAnalysis(sourceImage)
+    var qrCodes = emptyList<QrCode>()
     val result =
       try {
         val prepared = withContext(ioDispatcher) { prepare(repository.file(image).readBytesOrNull()) }
-        prepared?.let { client.analyze(it) }
-          ?: AnalysisClientResult.Failed(AnalysisFailure.UnreadableImage)
+        prepared?.let {
+          qrCodes = scanQrCodes(it)
+          client.analyze(it)
+        } ?: AnalysisClientResult.Failed(AnalysisFailure.UnreadableImage)
       } catch (e: Throwable) {
         // 中断や想定外の例外で `解析中` のまま残さない。
         withContext(NonCancellable) { repository.recordFailure(sourceImage) }
@@ -52,7 +68,7 @@ class AnalysisRunner(
       }
     return when (result) {
       is AnalysisClientResult.Read -> {
-        val candidates = result.cards.map { it.toCandidate(sourceImage) }
+        val candidates = QrOverlay.apply(result.cards.map { it.toCandidate(sourceImage) }, qrCodes, sourceImage)
         repository.recordReadResult(sourceImage, candidates)
         AnalysisRunResult.Read(candidates)
       }
@@ -63,6 +79,16 @@ class AnalysisRunner(
     }
   }
 
+  /** QR コードを読む。モデルが無い・読めない・時間がかかりすぎる場合は、QR 無しとして空を返す。 */
+  private suspend fun scanQrCodes(image: AnalysisImage): List<QrCode> =
+    try {
+      withContext(ioDispatcher) { withTimeoutOrNull(QR_SCAN_TIMEOUT_MILLIS) { qrCodeScanner.scan(image.bytes) } }.orEmpty()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      emptyList()
+    }
+
   private fun prepare(bytes: ByteArray?): AnalysisImage? = bytes?.let(imagePreparer::prepare)
 
   private fun java.io.File.readBytesOrNull(): ByteArray? =
@@ -71,6 +97,11 @@ class AnalysisRunner(
     } catch (_: IOException) {
       null
     }
+
+  private companion object {
+    /** QR の読み取りを待つ上限。モデルの取得待ちなどで解析の送信を遅らせすぎない。 */
+    const val QR_SCAN_TIMEOUT_MILLIS = 5_000L
+  }
 }
 
 private fun ReadCard.toCandidate(sourceImage: ContentHash): Candidate =
