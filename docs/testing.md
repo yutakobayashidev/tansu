@@ -7,7 +7,7 @@ physical device. First-time setup is in the [README](../README.md).
 
 ```bash
 android-dev gradle testDebugUnitTest lintDebug
-android-dev gradle -Ptansu.siwc=true testDebugUnitTest lintDebug
+android-dev gradle -Ptansu.siwc=false testDebugUnitTest lintDebug
 ```
 
 CI runs both builds, including the Compose screen tests.
