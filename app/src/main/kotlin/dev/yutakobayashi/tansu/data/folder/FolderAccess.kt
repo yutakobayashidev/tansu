@@ -56,6 +56,12 @@ interface FolderAccess {
   /** document を書き込み用に開く。呼び出し側が閉じる。 */
   fun openOutput(documentUri: String): OutputStream
 
+  /**
+   * document の表示名。[createImage] で provider が名前を変えたときに、実際の名前を知るために使う。
+   * 読めなければ `null`。
+   */
+  fun displayName(documentUri: String): String? = null
+
   /** document を消す。消せなくても例外にしない。 */
   fun delete(documentUri: String)
 
@@ -115,6 +121,14 @@ class SafFolderAccess(private val resolver: ContentResolver) : FolderAccess {
 
   override fun openOutput(documentUri: String): OutputStream =
     resolver.openOutputStream(documentUri.toUri(), "w") ?: throw FileNotFoundException(documentUri)
+
+  override fun displayName(documentUri: String): String? =
+    try {
+      resolver.query(documentUri.toUri(), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    } catch (_: Exception) {
+      null
+    }
 
   override fun delete(documentUri: String) {
     try {

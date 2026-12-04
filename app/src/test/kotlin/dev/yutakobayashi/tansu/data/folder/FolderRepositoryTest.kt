@@ -288,6 +288,29 @@ class FolderRepositoryTest {
   }
 
   @Test
+  fun unexpectedProviderErrorBecomesAnIoError() = runTest {
+    // provider が UnsupportedOperationException などを投げても、呼び出し側が落ちないよう保存の失敗にする。
+    repository.select(TREE)
+    access.createFailure = UnsupportedOperationException("not supported")
+
+    val error = runCatching { repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT) }.exceptionOrNull()
+
+    assertTrue(error is IOException)
+    assertEquals(emptyList<FakeDocument>(), access.documents)
+  }
+
+  @Test
+  fun savedDocumentUsesTheNameTheProviderChose() = runTest {
+    // 同じ名前があると provider が名前を変える。一覧と同じく実際の名前を返す。
+    repository.select(TREE)
+    access.renameOnCreate = { it.removeSuffix(".jpg") + " (1).jpg" }
+
+    val saved = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
+
+    assertEquals(listOf("tansu-20261204-093005-1 (1).jpg"), saved.map { it.displayName })
+  }
+
+  @Test
   fun savingOnePageDoesNotRecordATwoSidedCard() = runTest {
     // ADR 0014: 片面は組を作らず、これまでの 1 枚と同じに扱う。
     repository.select(TREE)

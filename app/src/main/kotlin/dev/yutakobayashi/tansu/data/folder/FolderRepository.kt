@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.LocalDateTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,7 +112,8 @@ class FolderRepository(
       try {
         CaptureFileNames.of(takenAt, pages.size).zip(pages).forEach { (name, page) ->
           val uri = access.createImage(treeUri, name)
-          created += FolderDocument(uri, name, lastModified = null, size = null)
+          // 同じ名前があると provider が名前を変えるので、実際の名前を読み直す。
+          created += FolderDocument(uri, access.displayName(uri) ?: name, lastModified = null, size = null)
           val digest = MessageDigest.getInstance("SHA-256")
           DigestInputStream(page.open(), digest).use { input -> access.openOutput(uri).use { output -> input.copyTo(output) } }
           hashes += ContentHash(digest.digest().toHex())
@@ -123,8 +125,10 @@ class FolderRepository(
           is SecurityException -> throw FolderNotWritableException(e)
           is IOException -> throw e
           // provider が document を作れないと IllegalArgumentException や IllegalStateException になる。
-          is IllegalArgumentException,
-          is IllegalStateException -> throw IOException(e)
+          is CancellationException -> throw e
+          // provider の作りによっては UnsupportedOperationException などの RuntimeException になる。
+          // 呼び出し側が落ちないよう、保存の失敗として IOException に包む。
+          is RuntimeException -> throw IOException(e)
           else -> throw e
         }
       }
