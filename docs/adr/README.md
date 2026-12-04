@@ -32,3 +32,4 @@
 | [0015](0015-continuous-capture-with-background-analysis.md) | Accepted | 解析の設定があれば、撮影した名刺を撮影の操作として裏で 1 枚ずつ解析し、すぐ次のスキャナを開く。結果はあとで一覧から確認して保存する |
 | [0016](0016-delete-image-completely-and-add-back-later.md) | Accepted | 「写真ごと削除」で、フォルダの画像（両面なら表と裏）と名刺・解析・複製をまとめて消せる。片面の画像に、スキャナで裏を後から追加して解析し直せる。保存済みの名刺は、確認して保存した時点で置き換える |
 | [0017](0017-record-analysis-provenance-for-regeneration.md) | Accepted | 解析の由来（モデル名・指示文とスキーマの識別子・時刻）を解析と名刺に記録する。解析し直した名刺の `UID` は、氏名の一致に加え、対応が 1 通りに決まるときも引き継ぐ。一括で作り直す機能は作らない |
+| [0018](0018-sync-cards-to-contacts-for-carddav.md) | Accepted | 名刺を DAVx⁵ のアドレス帳のアカウントに連絡先として書き込み、CardDAV との同期は DAVx⁵ に任せる。一方向で、連絡先側の編集は上書きしない。前提は実験 0002 で確かめた |
