@@ -85,6 +85,8 @@ sealed interface IdTokenVerification {
 class SiwcIdTokenVerifier(
   private val discoveryUrl: String = SiwcEndpoints.Default.discoveryUrl,
   private val timeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
+  /** discovery が返すはずの `issuer`。 */
+  private val expectedIssuer: String = SiwcEndpoints.ISSUER,
   private val diagnostics: SiwcNetworkDiagnostics = SiwcNetworkDiagnostics.Log,
 ) {
 
@@ -102,6 +104,11 @@ class SiwcIdTokenVerifier(
     val issuer = discovery.string("issuer")?.takeIf { it.isNotBlank() }
     val jwksUri = discovery.string("jwks_uri")?.takeIf { it.isNotBlank() }
     if (issuer == null || jwksUri == null) return IdTokenVerification.ServerError(HttpURLConnection.HTTP_OK)
+    // discovery の `issuer` は期待する値と一致しなければならない（OpenID Connect Discovery 4.3）。
+    // `jwks_uri` は `https` でなければならない（同 3）。満たさない discovery の鍵は使わない。
+    if (issuer != expectedIssuer || !SiwcEndpoints.isAllowedEndpoint(jwksUri, discoveryUrl)) {
+      return IdTokenVerification.ServerError(HttpURLConnection.HTTP_OK)
+    }
     val jwks =
       when (val fetched = getJson(jwksUri)) {
         is Fetched.Body -> fetched.json
@@ -241,7 +248,8 @@ class SiwcIdTokenVerifier(
           is JsonArray -> aud.mapNotNull { (it as? JsonPrimitive)?.stringOrNull() }
           else -> emptyList()
         }
-      if (clientId !in audience) return rejected(IdTokenRejection.AudienceMismatch)
+      // `aud` に信頼していない値が混ざるトークンは拒否する（OIDC Core 3.1.3.7 の 3）。信頼するのは発行済みの client_id だけ。
+      if (clientId !in audience || audience.any { it != clientId }) return rejected(IdTokenRejection.AudienceMismatch)
       // OIDC Core 3.1.3.7 と公式の C#・Ruby の検証例に合わせる: `aud` が複数か `azp` があれば、`azp` は発行済みの client_id。
       if ((audience.size > 1 || claims.containsKey("azp")) && claims.string("azp") != clientId) {
         return rejected(IdTokenRejection.AudienceMismatch)

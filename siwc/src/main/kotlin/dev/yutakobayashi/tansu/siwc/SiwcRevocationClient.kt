@@ -86,7 +86,7 @@ class SiwcRevocationClient(
         text
           ?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
           ?.let { (it["revocation_endpoint"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull }
-          ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+          ?.takeIf { SiwcEndpoints.isAllowedEndpoint(it, discoveryUrl) }
       url?.let(Discovered::Endpoint) ?: Discovered.Failed(RevocationResult.ServerError(status))
     } catch (_: IOException) {
       Discovered.Failed(RevocationResult.NetworkError)
