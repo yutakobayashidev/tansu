@@ -6,7 +6,9 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
+import dev.yutakobayashi.tansu.data.capture.CapturedPage
 import dev.yutakobayashi.tansu.data.card.CardRepository
+import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.ImageDeletion
 import dev.yutakobayashi.tansu.domain.Analysis
@@ -14,6 +16,8 @@ import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ReadResultReview
+import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
+import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,8 +43,14 @@ sealed interface ReviewUiState {
 
   data object Analyzing : ReviewUiState
 
-  /** 読み取り結果のレビュー中。候補が 0 件なら該当なし。 */
-  data class Reviewing(val review: ReadResultReview, val isSaving: Boolean = false) : ReviewUiState
+  /**
+   * 読み取り結果のレビュー中。候補が 0 件なら該当なし。
+   *
+   * @property replaces 保存すると置き換わる、この名刺画像から保存済みの名刺の件数（ADR 0016）。
+   *   解析し直したときだけ 1 以上になる。
+   */
+  data class Reviewing(val review: ReadResultReview, val isSaving: Boolean = false, val replaces: Int = 0) :
+    ReviewUiState
 
   /** レビューを終えた。画面を閉じる。 */
   data object Done : ReviewUiState
@@ -74,6 +84,7 @@ class ReviewViewModel(
   private val cards: CardRepository,
   /** 解析を実行する列。解析ボタンも連続撮影（ADR 0015）も、この列に入れて結果を待つ。 */
   private val analysisQueue: AnalysisQueue,
+  private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
   /** 選んだ認証方式が解析に使える状態か。使えなければ解析ボタンを無効にする（AC13）。 */
   val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
@@ -85,6 +96,11 @@ class ReviewViewModel(
 
   /** フォルダの画像ごとの削除ができなかった理由。画面が伝えたら [onDeletionFailureShown] で消す。 */
   val deletionFailure: StateFlow<ImageDeletion?> = _deletionFailure.asStateFlow()
+
+  private val _backFailure = MutableStateFlow<BackAdditionFailure?>(null)
+
+  /** 裏を足せなかった理由（ADR 0016）。画面が伝えたら [onBackFailureShown] で消す。 */
+  val backFailure: StateFlow<BackAdditionFailure?> = _backFailure.asStateFlow()
 
   private val _backImage = MutableStateFlow<FolderImage?>(null)
 
@@ -148,6 +164,9 @@ class ReviewViewModel(
           QueuedAnalysisFailure.Unexpected -> ReviewUiState.NotAnalyzed(Failure.Unknown)
           is QueuedAnalysisFailure.Analysis -> ReviewUiState.NotAnalyzed(Failure.Analysis(failure.reason))
           null -> analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
+        }.let { state ->
+          // 解析し直した結果なら、保存で置き換わる名刺の件数を添える。
+          if (state is ReviewUiState.Reviewing) state.copy(replaces = cards.cards(hash).size) else state
         }
       return
     }
@@ -173,6 +192,52 @@ class ReviewViewModel(
           }
       showResult(hash, justAnalyzed = true)
     }
+  }
+
+  /**
+   * 片面の画像に、後から撮った裏 [page] を足し、表と裏で解析する（ADR 0016）。
+   *
+   * 裏を足す操作を、解析する操作とみなす。解析の設定が無いとき、既に裏があるとき、
+   * 読み込み中・解析中・保存中は何もしない。
+   */
+  fun addBack(page: CapturedPage) {
+    val current = _state.value
+    val idle = current is ReviewUiState.NotAnalyzed || (current is ReviewUiState.Reviewing && !current.isSaving)
+    if (!idle || !isAnalysisReady.value || _backImage.value != null) return
+    if (documentUri in analysisQueue.pending.value) return
+    _state.value = ReviewUiState.Analyzing
+    viewModelScope.launch {
+      val hash =
+        try {
+          folders.addBack(documentUri, page, now())
+          folders.contentHash(documentUri)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: FolderNotWritableException) {
+          _backFailure.value = BackAdditionFailure.NotWritable
+          null
+        } catch (_: Exception) {
+          _backFailure.value = BackAdditionFailure.Failed
+          null
+        }
+      if (hash == null) {
+        if (_backFailure.value == null) _backFailure.value = BackAdditionFailure.Failed
+        _state.value = current
+        return@launch
+      }
+      _backImage.value = folders.backImage(hash)
+      analysisQueue.enqueue(documentUri, AnalysisMode.Again)
+      showResult(hash, justAnalyzed = true)
+    }
+  }
+
+  /** スキャナを開けなかった。 */
+  fun onBackScanFailed() {
+    _backFailure.value = BackAdditionFailure.ScanFailed
+  }
+
+  fun onBackFailureShown() {
+    _backFailure.value = null
   }
 
   /**

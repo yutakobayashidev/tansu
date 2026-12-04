@@ -11,6 +11,7 @@ import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.SequentialAnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
+import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -26,8 +27,10 @@ import dev.yutakobayashi.tansu.domain.Attention
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.MockAnalysisServer
+import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.io.File
 import java.security.MessageDigest
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +47,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -111,6 +115,62 @@ class ReviewViewModelTest {
 
   private fun viewModel(queue: AnalysisQueue = queue()): ReviewViewModel =
     ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue)
+
+  @Test
+  fun addingABackAnalyzesTheFrontAndTheBackInOneRequest() = runBlocking {
+    // ADR 0016: 片面の画像に裏を足すと、表と裏を 1 回の要求で解析する。
+    folders.select(TREE)
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    viewModel.addBack(fakePage(OTHER_IMAGE))
+
+    assertTrue(viewModel.await { it is ReviewUiState.Reviewing || it is ReviewUiState.NotAnalyzed } is ReviewUiState.Reviewing)
+    assertEquals(1, api.requestCount)
+    assertNotNull(cards.backImage(HASH))
+    assertNotNull(viewModel.backImage.value)
+    assertEquals(2, Regex("image_url").findAll(api.takeRequest().body.readUtf8()).count() / 2)
+  }
+
+  @Test
+  fun addingABackToAReviewedImageReplacesTheSavedCardsOnSave() = runBlocking {
+    // ADR 0016: 保存済みの名刺は、解析し直した結果を保存した時点で置き換える。氏名が同じなら UID を引き継ぐ。
+    folders.select(TREE)
+    val queue = queue()
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    viewModel(queue).also { it.await { state -> state is ReviewUiState.NotAnalyzed } }.run {
+      analyzeAndReview()
+      saveAndAwait()
+    }
+    val saved = cards.cards(HASH).single()
+    folders.addBack(DOCUMENT, fakePage(OTHER_IMAGE), LocalDateTime.of(2026, 12, 4, 10, 0, 0))
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    queue.enqueue(DOCUMENT, AnalysisMode.Again)
+
+    val reopened = viewModel(queue)
+    val reviewing = reopened.await { it is ReviewUiState.Reviewing } as ReviewUiState.Reviewing
+    assertEquals(1, reviewing.replaces)
+    assertEquals(listOf(saved), cards.cards(HASH))
+    reopened.saveAndAwait()
+
+    val replaced = cards.cards(HASH).single()
+    assertEquals(saved.uid, replaced.uid)
+    assertEquals(2, api.requestCount)
+  }
+
+  @Test
+  fun addingABackWithoutWritePermissionKeepsTheStateAndReportsWhy() = runBlocking {
+    folders.select(TREE)
+    access.writable.clear()
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+
+    viewModel.addBack(fakePage(OTHER_IMAGE))
+
+    val failure = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.backFailure.first { it != null } } }
+    assertEquals(BackAdditionFailure.NotWritable, failure)
+    assertEquals(ReviewUiState.NotAnalyzed(), viewModel.await { it !is ReviewUiState.Analyzing })
+    assertEquals(0, api.requestCount)
+  }
 
   @Test
   fun queueAnalyzesACompletedImageAgainOnlyWhenAsked() = runBlocking {

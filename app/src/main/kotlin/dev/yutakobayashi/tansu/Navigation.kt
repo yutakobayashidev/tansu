@@ -64,7 +64,17 @@ fun MainNavigation() {
           )
         }
         entry<ImageDetail> { key ->
-          ImageDetailScreen(sourceImage = ContentHash(key.contentHash), onBack = { pop(key) })
+          ImageDetailScreen(
+            sourceImage = ContentHash(key.contentHash),
+            onBack = { pop(key) },
+            // 画像詳細を解析画面に置き換え、戻ると元の一覧に戻るようにする。
+            onOpenReview = { image ->
+              if (backStack.lastOrNull() == key) {
+                backStack.removeLastOrNull()
+                backStack.add(Review(image.uri, image.displayName))
+              }
+            },
+          )
         }
         entry<Settings> { key -> SettingsScreen(onBack = { pop(key) }) }
       },

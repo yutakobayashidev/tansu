@@ -2,14 +2,22 @@ package dev.yutakobayashi.tansu.ui.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
+import dev.yutakobayashi.tansu.data.capture.CapturedPage
 import dev.yutakobayashi.tansu.data.card.CardDeletionOutcome
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImage
+import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
+import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.ImageDeletion
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.Uid
+import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.io.File
+import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +64,11 @@ sealed interface ImageDetailEvent {
 
   /** フォルダの画像ごとの削除ができなかった。[reason] は [ImageDeletion.Deleted] 以外。 */
   data class DeleteCompletelyFailed(val reason: ImageDeletion) : ImageDetailEvent
+
+  /** 裏を足し、解析し直し始めた（ADR 0016）。[image] の解析画面へ移る。 */
+  data class Reanalyzing(val image: FolderImage) : ImageDetailEvent
+
+  data class AddBackFailed(val reason: BackAdditionFailure) : ImageDetailEvent
 }
 
 /**
@@ -67,8 +80,10 @@ sealed interface ImageDetailEvent {
 class ImageDetailViewModel(
   private val sourceImage: ContentHash,
   private val cards: CardRepository,
-  /** 名刺画像を、フォルダの画像ごと完全に消す（ADR 0016）。`FolderRepository.deleteCompletely` を渡す。 */
-  private val deleteImage: suspend (ContentHash) -> ImageDeletion,
+  private val folders: FolderRepository,
+  /** 解析を実行する列。裏を足したとき（ADR 0016）に、解析し直しを入れる。 */
+  private val analysisQueue: AnalysisQueue = AnalysisQueue.None,
+  private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
   private val _state = MutableStateFlow<ImageDetailUiState>(ImageDetailUiState.Loading)
   val state: StateFlow<ImageDetailUiState> = _state.asStateFlow()
@@ -109,7 +124,7 @@ class ImageDetailViewModel(
     viewModelScope.launch {
       val result =
         try {
-          deleteImage(sourceImage)
+          folders.deleteCompletely(sourceImage)
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
@@ -123,6 +138,43 @@ class ImageDetailViewModel(
           load()
         }
     }
+  }
+
+  /**
+   * 片面の名刺画像に、後から撮った裏 [page] を足し、表と裏で解析し直す（ADR 0016）。
+   *
+   * 保存済みの名刺は、解析し直した結果を確認して保存するまで残る。既に裏があるときと、削除の途中は何もしない。
+   */
+  fun addBack(page: CapturedPage) {
+    val current = _state.value as? ImageDetailUiState.Loaded ?: return
+    if (current.isDeleting || current.backFile != null) return
+    _state.value = current.copy(isDeleting = true)
+    viewModelScope.launch {
+      val event =
+        try {
+          val original = folders.documentOf(sourceImage)
+          if (original == null) {
+            ImageDetailEvent.AddBackFailed(BackAdditionFailure.OriginalMissing)
+          } else {
+            folders.addBack(original.uri, page, now())
+            analysisQueue.enqueue(original.uri, AnalysisMode.Again)
+            ImageDetailEvent.Reanalyzing(original)
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: FolderNotWritableException) {
+          ImageDetailEvent.AddBackFailed(BackAdditionFailure.NotWritable)
+        } catch (_: Exception) {
+          ImageDetailEvent.AddBackFailed(BackAdditionFailure.Failed)
+        }
+      _events.send(event)
+      _state.value = load()
+    }
+  }
+
+  /** スキャナを開けなかった。 */
+  fun onBackScanFailed() {
+    viewModelScope.launch { _events.send(ImageDetailEvent.AddBackFailed(BackAdditionFailure.ScanFailed)) }
   }
 
   /** 名刺画像の複製を共有シートへ渡す。 */
