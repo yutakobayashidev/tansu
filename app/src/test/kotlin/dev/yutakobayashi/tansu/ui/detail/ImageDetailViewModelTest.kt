@@ -287,6 +287,24 @@ class ImageDetailViewModelTest {
   }
 
   @Test
+  fun backThatWasAddedButNotAnalyzedCanBeAnalyzedWithoutScanningAgain() = runBlocking {
+    // 裏を足したあと、解析し直しを入れる前にアプリが終わった状態。撮り直さずに解析し直せる。
+    val hash = saveFromFolder("山田 太郎")
+    folders.addBack(DOCUMENT, fakePage(BACK), TAKEN_AT)
+    val viewModel = viewModel(hash)
+    assertTrue(viewModel.awaitLoaded().hasUnanalyzedBack)
+
+    viewModel.addBack(fakePage(IMAGE))
+    assertTrue(queue.enqueued.isEmpty())
+    viewModel.analyzeAgain()
+
+    val event = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.events.first() } }
+    assertEquals(DOCUMENT, (event as ImageDetailEvent.Reanalyzing).image.uri)
+    assertEquals(listOf(DOCUMENT to AnalysisMode.Again), queue.enqueued)
+    assertEquals(2, access.documents.size)
+  }
+
+  @Test
   fun addingABackWhenTheOriginalIsGoneReportsWhy() = runBlocking {
     val hash = saveFromFolder("山田 太郎")
     access.delete(DOCUMENT)

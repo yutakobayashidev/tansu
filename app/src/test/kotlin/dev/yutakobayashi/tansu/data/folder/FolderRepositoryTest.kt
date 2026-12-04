@@ -542,6 +542,35 @@ class FolderRepositoryTest {
   }
 
   @Test
+  fun deletingASavedImageWhenTheFolderCannotBeListedDeletesNothing() = runTest {
+    // フォルダを調べられないときは、元の画像が残っているかもしれない。名刺だけを消さない。
+    repository.select(TREE)
+    repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    complete(COMPLETED)
+    access.folderExists = false
+
+    assertEquals(ImageDeletion.Failed, repository.deleteCompletely(hash(COMPLETED)))
+
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+    assertEquals(1, access.documents.size)
+  }
+
+  @Test
+  fun deletingOneOfTwoCopiesOfATwoSidedFrontKeepsTheBack() = runTest {
+    // 同じ内容の表がもう 1 枚あるなら、裏と名刺はその表のものとして残す。
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED), fakePage(AWAITING)), TAKEN_AT)
+    access.documents += document("copy.jpg", lastModified = 1_000, bytes = COMPLETED)
+    complete(COMPLETED)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(saved[0].uri))
+
+    assertEquals(setOf("copy.jpg", "tansu-20261204-093005-2.jpg"), access.documents.map { it.document.displayName }.toSet())
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+    assertEquals(hash(AWAITING), cards.backOf(hash(COMPLETED)))
+  }
+
+  @Test
   fun deletingASavedImageWhoseOriginalIsGoneRemovesTheAppData() = runTest {
     repository.select(TREE)
     val saved = repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)

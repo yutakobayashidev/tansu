@@ -3,6 +3,7 @@ package dev.yutakobayashi.tansu.data.analysis
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -83,7 +84,11 @@ class SequentialAnalysisQueue(
   private val runner: AnalysisRunner,
   scope: CoroutineScope,
 ) : AnalysisQueue {
-  private class Request(val documentUri: String, val mode: AnalysisMode)
+  /**
+   * 待っている画像を、どの状態から解析するか。同じ画像をもう一度入れたときは、強いほう（[AnalysisMode] の後ろ）に
+   * 上げる。連続撮影で待っている画像に裏を足したとき（ADR 0016）に、解析し直しの依頼を落とさない。
+   */
+  private val modes = ConcurrentHashMap<String, AnalysisMode>()
 
   /** 1 枚の結果。 */
   private sealed interface Outcome {
@@ -102,14 +107,14 @@ class SequentialAnalysisQueue(
   private val _failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
   override val failures: StateFlow<Map<String, QueuedAnalysisFailure>> = _failures.asStateFlow()
 
-  private val requests = Channel<Request>(Channel.UNLIMITED)
+  private val requests = Channel<String>(Channel.UNLIMITED)
 
   init {
     scope.launch {
-      for (request in requests) {
+      for (documentUri in requests) {
         val outcome =
           try {
-            analyze(request)
+            analyze(documentUri, modes.remove(documentUri) ?: AnalysisMode.New)
           } catch (e: CancellationException) {
             // 列そのものが止められたのでなければ、1 枚の中断で列を止めない。
             ensureActive()
@@ -120,37 +125,38 @@ class SequentialAnalysisQueue(
           }
         // 理由を先に出してから列から外す。列から外れたのを見た画面が、理由を読み落とさない。
         when (outcome) {
-          Outcome.Read -> _failures.update { it - request.documentUri }
+          Outcome.Read -> _failures.update { it - documentUri }
           Outcome.Skipped -> Unit
-          is Outcome.Failed -> _failures.update { it + (request.documentUri to outcome.failure) }
+          is Outcome.Failed -> _failures.update { it + (documentUri to outcome.failure) }
         }
-        _pending.update { it - request.documentUri }
+        _pending.update { it - documentUri }
       }
     }
   }
 
   override fun enqueue(documentUri: String, mode: AnalysisMode) {
+    modes.merge(documentUri, mode) { old, new -> maxOf(old, new) }
     var added = false
     _pending.update { current ->
       added = documentUri !in current
       current + documentUri
     }
-    if (added) requests.trySend(Request(documentUri, mode))
+    if (added) requests.trySend(documentUri)
   }
 
-  private suspend fun analyze(request: Request): Outcome {
+  private suspend fun analyze(documentUri: String, mode: AnalysisMode): Outcome {
     val analysis =
       try {
-        folders.import(request.documentUri)
+        folders.import(documentUri)
       } catch (_: IOException) {
         return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
       } catch (_: SecurityException) {
         return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
       }
-    val again = request.mode == AnalysisMode.Again
+    val again = mode == AnalysisMode.Again
     when (analysis.status) {
       AnalysisStatus.NotAnalyzed -> Unit
-      AnalysisStatus.Failed -> if (request.mode == AnalysisMode.New) return Outcome.Skipped
+      AnalysisStatus.Failed -> if (mode == AnalysisMode.New) return Outcome.Skipped
       // 記録の直前に止まった解析。次に DB を開くと `失敗` になる（AC8）。
       AnalysisStatus.Analyzing -> return Outcome.Skipped
       // 同じ内容の画像を既に解析している。解析し直すのでなければ送り直さず、その結果を使う。

@@ -11,6 +11,7 @@ import dev.yutakobayashi.tansu.data.card.SharedImage
 import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.ImageDeletion
+import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
@@ -19,6 +20,7 @@ import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.io.File
 import java.time.LocalDateTime
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 画像詳細の状態。 */
 sealed interface ImageDetailUiState {
@@ -45,7 +48,17 @@ sealed interface ImageDetailUiState {
     val cards: List<Card>,
     val isDeleting: Boolean = false,
     val backFile: File? = null,
-  ) : ImageDetailUiState
+    /** 解析し直している最中か（ADR 0016）。その間は、削除も裏の追加も受け付けない。 */
+    val isAnalyzing: Boolean = false,
+    /**
+     * 裏を足したのに、まだ表と裏で解析していないか（ADR 0016）。解析し直しを入れる前にアプリが終わったときなどに
+     * 起きる。撮り直さずに、解析し直せるようにする。
+     */
+    val hasUnanalyzedBack: Boolean = false,
+  ) : ImageDetailUiState {
+    /** 操作を受け付けない状態か。 */
+    val isBusy: Boolean get() = isDeleting || isAnalyzing
+  }
 
   /** 最後の名刺を削除し、名刺画像の複製も削除した。画面を閉じる。 */
   data object Discarded : ImageDetailUiState
@@ -92,20 +105,27 @@ class ImageDetailViewModel(
   val events: Flow<ImageDetailEvent> = _events.receiveAsFlow()
 
   init {
-    viewModelScope.launch { _state.value = load() }
+    viewModelScope.launch {
+      _state.value = load()
+      pendingBack?.let { page ->
+        pendingBack = null
+        addBack(page)
+      }
+    }
   }
 
   /** 名刺 [uid] を削除する。削除の途中なら何もしない。 */
   fun delete(uid: Uid) {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting || current.cards.none { it.uid == uid }) return
+    if (current.isBusy || current.cards.none { it.uid == uid }) return
     _state.value = current.copy(isDeleting = true)
     viewModelScope.launch {
       _state.value =
         try {
           when (cards.deleteCard(sourceImage, uid)) {
             CardDeletionOutcome.CardsRemain -> load()
-            CardDeletionOutcome.SourceImageDiscarded -> ImageDetailUiState.Discarded
+            CardDeletionOutcome.SourceImageDiscarded,
+            CardDeletionOutcome.NoCardsLeft -> ImageDetailUiState.Discarded
           }
         } catch (e: CancellationException) {
           throw e
@@ -119,7 +139,7 @@ class ImageDetailViewModel(
   /** フォルダの画像ごと、この名刺画像と保存した名刺を完全に削除する。削除の途中なら何もしない。 */
   fun deleteCompletely() {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting) return
+    if (current.isBusy) return
     _state.value = current.copy(isDeleting = true)
     viewModelScope.launch {
       val result =
@@ -146,8 +166,25 @@ class ImageDetailViewModel(
    * 保存済みの名刺は、解析し直した結果を確認して保存するまで残る。既に裏があるときと、削除の途中は何もしない。
    */
   fun addBack(page: CapturedPage) {
+    if (_state.value == ImageDetailUiState.Loading) {
+      // スキャナを開いている間に画面が作り直されると、結果は読み込みより先に届く。読み込みの後で足す。
+      pendingBack = page
+      return
+    }
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting || current.backFile != null) return
+    if (current.isBusy || current.backFile != null || current.hasUnanalyzedBack) return
+    reanalyze(current) { original -> folders.addBack(original.uri, page, now()) }
+  }
+
+  /** 足してある裏と表で、解析し直す（ADR 0016）。裏を足したのに解析していないときだけ使える。 */
+  fun analyzeAgain() {
+    val current = _state.value as? ImageDetailUiState.Loaded ?: return
+    if (current.isBusy || !current.hasUnanalyzedBack) return
+    reanalyze(current) {}
+  }
+
+  /** [prepare] を済ませてから解析し直しを列に入れ、解析画面へ移らせる。 */
+  private fun reanalyze(current: ImageDetailUiState.Loaded, prepare: suspend (FolderImage) -> Unit) {
     _state.value = current.copy(isDeleting = true)
     viewModelScope.launch {
       val event =
@@ -156,12 +193,13 @@ class ImageDetailViewModel(
           if (original == null) {
             ImageDetailEvent.AddBackFailed(BackAdditionFailure.OriginalMissing)
           } else {
-            folders.addBack(original.uri, page, now())
-            analysisQueue.enqueue(original.uri, AnalysisMode.Again)
+            // 裏を保存したら、必ず解析し直しを列に入れる。途中で画面を離れても、裏だけが足された状態で止めない。
+            withContext(NonCancellable) {
+              prepare(original)
+              analysisQueue.enqueue(original.uri, AnalysisMode.Again)
+            }
             ImageDetailEvent.Reanalyzing(original)
           }
-        } catch (e: CancellationException) {
-          throw e
         } catch (_: FolderNotWritableException) {
           ImageDetailEvent.AddBackFailed(BackAdditionFailure.NotWritable)
         } catch (_: Exception) {
@@ -180,7 +218,7 @@ class ImageDetailViewModel(
   /** 名刺画像の複製を共有シートへ渡す。 */
   fun share() {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isDeleting) return
+    if (current.isBusy) return
     viewModelScope.launch {
       val event =
         try {
@@ -199,6 +237,16 @@ class ImageDetailViewModel(
     val saved = cards.cards(sourceImage)
     if (saved.isEmpty()) return ImageDetailUiState.Missing
     val back = cards.backImage(sourceImage)
-    return ImageDetailUiState.Loaded(cards.file(image), saved, backFile = back?.let(cards::file))
+    return ImageDetailUiState.Loaded(
+      cards.file(image),
+      saved,
+      backFile = back?.let(cards::file),
+      isAnalyzing = cards.analysis(sourceImage)?.status == AnalysisStatus.Analyzing,
+      // 組は記録したが、裏をまだ取り込んでいない。裏は、表と一緒に解析するときに取り込む。
+      hasUnanalyzedBack = back == null && cards.backOf(sourceImage) != null,
+    )
   }
+
+  /** 読み込みが終わる前に届いた、スキャナの結果。 */
+  private var pendingBack: CapturedPage? = null
 }

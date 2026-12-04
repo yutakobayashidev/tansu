@@ -202,6 +202,55 @@ class CardRepositoryTest {
   }
 
   @Test
+  fun closingTheNewReviewWithoutSavingAnyCardKeepsTheSavedCards() = runTest {
+    // ADR 0016: 置き換えるのは「確認して保存した」ときだけ。該当なしや全部外して閉じたときは、保存済みの名刺を残す。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    val saved = saveCards(hash, "山田 太郎")
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, emptyList())
+
+    repository.completeReview(hash, emptyList())
+
+    assertEquals(saved, repository.cards(hash))
+    assertEquals(AnalysisStatus.Completed, repository.analysis(hash)!!.status)
+    // 候補が 1 件だった名刺の `PHOTO` の条件（候補の件数）も、元のままにする。
+    assertEquals(1, repository.savedCards().single().readCandidateCount)
+  }
+
+  @Test
+  fun candidateCountOfTheSavedCardsChangesOnlyWhenTheNewReviewIsSaved() = runTest {
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    saveCards(hash, "山田 太郎")
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎"), candidate(hash, "Jane Doe")))
+
+    assertEquals(1, repository.savedCards().single().readCandidateCount)
+    saveCards(hash, "山田 太郎", "Jane Doe")
+
+    assertEquals(listOf(2, 2), repository.savedCards().map { it.readCandidateCount })
+  }
+
+  @Test
+  fun deletingTheLastSavedCardKeepsTheReviewThatIsWaiting() = runTest {
+    // 解析し直した候補の確認が残っている間は、古い名刺をすべて消しても、名刺画像と候補を残す。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    val saved = saveCards(hash, "山田 太郎").single()
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, listOf(candidate(hash, "佐藤 花子")))
+
+    assertEquals(CardDeletionOutcome.NoCardsLeft, repository.deleteCard(hash, saved.uid))
+
+    assertEquals(AnalysisStatus.AwaitingReview(listOf(candidate(hash, "佐藤 花子"))), repository.analysis(hash)!!.status)
+    assertTrue(repository.file(repository.sourceImage(hash)!!).exists())
+  }
+
+  @Test
   fun analyzingAgainThatFailsKeepsTheSavedCards() = runTest {
     val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
     repository.startAnalysis(hash)

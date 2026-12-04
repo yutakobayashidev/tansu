@@ -19,11 +19,13 @@ import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** レビュー画面の状態。画像は固定し、解析の進み具合に応じて下半分だけが変わる。 */
 sealed interface ReviewUiState {
@@ -97,6 +99,9 @@ class ReviewViewModel(
   /** フォルダの画像ごとの削除ができなかった理由。画面が伝えたら [onDeletionFailureShown] で消す。 */
   val deletionFailure: StateFlow<ImageDeletion?> = _deletionFailure.asStateFlow()
 
+  /** 読み込みが終わる前に届いた、スキャナの結果。 */
+  private var pendingBack: CapturedPage? = null
+
   private val _backFailure = MutableStateFlow<BackAdditionFailure?>(null)
 
   /** 裏を足せなかった理由（ADR 0016）。画面が伝えたら [onBackFailureShown] で消す。 */
@@ -123,6 +128,10 @@ class ReviewViewModel(
         }
     _backImage.value = folders.backImage(hash)
     showResult(hash, justAnalyzed = false)
+    pendingBack?.let { page ->
+      pendingBack = null
+      addBack(page)
+    }
   }
 
   /**
@@ -202,6 +211,11 @@ class ReviewViewModel(
    */
   fun addBack(page: CapturedPage) {
     val current = _state.value
+    if (current is ReviewUiState.Loading) {
+      // スキャナを開いている間に画面が作り直されると、結果は読み込みより先に届く。読み込みの後で足す。
+      pendingBack = page
+      return
+    }
     val idle = current is ReviewUiState.NotAnalyzed || (current is ReviewUiState.Reviewing && !current.isSaving)
     if (!idle || !isAnalysisReady.value || _backImage.value != null) return
     if (documentUri in analysisQueue.pending.value) return
@@ -209,10 +223,10 @@ class ReviewViewModel(
     viewModelScope.launch {
       val hash =
         try {
-          folders.addBack(documentUri, page, now())
-          folders.contentHash(documentUri)
-        } catch (e: CancellationException) {
-          throw e
+          // 裏を保存したら、必ず解析し直しを列に入れる。途中で画面を離れても、裏だけが足された状態で止めない。
+          withContext(NonCancellable) {
+            folders.addBack(documentUri, page, now()).also { analysisQueue.enqueue(documentUri, AnalysisMode.Again) }
+          }
         } catch (_: FolderNotWritableException) {
           _backFailure.value = BackAdditionFailure.NotWritable
           null
@@ -221,12 +235,10 @@ class ReviewViewModel(
           null
         }
       if (hash == null) {
-        if (_backFailure.value == null) _backFailure.value = BackAdditionFailure.Failed
         _state.value = current
         return@launch
       }
       _backImage.value = folders.backImage(hash)
-      analysisQueue.enqueue(documentUri, AnalysisMode.Again)
       showResult(hash, justAnalyzed = true)
     }
   }

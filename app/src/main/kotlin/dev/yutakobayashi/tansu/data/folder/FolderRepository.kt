@@ -144,10 +144,10 @@ class FolderRepository(
   /**
    * 片面の画像 [frontUri] に、後から撮った裏 [page] を足す（ADR 0016）。
    *
-   * 裏を選んだフォルダに保存し、表と裏の組として記録する。解析し直すのは呼び出し側である。
+   * 裏を選んだフォルダに保存し、表と裏の組として記録して、表の内容ハッシュを返す。解析し直すのは呼び出し側である。
    * 書き込めなければ [FolderNotWritableException]、表を読めないか保存に失敗したら [IOException] を投げる。
    */
-  suspend fun addBack(frontUri: String, page: CapturedPage, takenAt: LocalDateTime): Unit =
+  suspend fun addBack(frontUri: String, page: CapturedPage, takenAt: LocalDateTime): ContentHash =
     withContext(ioDispatcher) {
       val treeUri = store.read() ?: throw FolderNotWritableException()
       if (!access.hasWritePermission(treeUri)) throw FolderNotWritableException()
@@ -165,6 +165,7 @@ class FolderRepository(
         created?.let(access::delete)
         throw e.asSaveFailure()
       }
+      front
     }
 
   /** フォルダへの保存で起きた例外を、呼び出し側が扱える形にする。 */
@@ -261,10 +262,31 @@ class FolderRepository(
    * フォルダに元の画像がもう無ければ、アプリ内のデータだけを消す。
    */
   suspend fun deleteCompletely(sourceImage: ContentHash): ImageDeletion =
-    deleteCompletely(findInFolder(sourceImage)?.uri, sourceImage)
+    when (val located = locate(sourceImage)) {
+      is Located.Found -> deleteCompletely(located.images.first().uri, sourceImage)
+      Located.Absent -> deleteCompletely(null, sourceImage)
+      // フォルダを調べられないときは、元の画像が残っているかもしれない。名刺だけを消さない。
+      Located.Unknown -> ImageDeletion.Failed
+    }
 
   private suspend fun deleteCompletely(documentUri: String?, hash: ContentHash?): ImageDeletion {
-    val backUri = hash?.let { backImage(it)?.uri }
+    // 同じ内容の画像がフォルダにほかにもあれば、名刺と裏はその画像のものとして残し、選んだ画像だけを消す。
+    val copies =
+      when (val located = hash?.let { locate(it) }) {
+        is Located.Found -> located.images.filter { it.uri != documentUri }
+        Located.Absent, null -> emptyList()
+        Located.Unknown -> return ImageDeletion.Failed
+      }
+    val backUri =
+      if (hash == null || copies.isNotEmpty()) {
+        null
+      } else {
+        when (val back = cards.backOf(hash)?.let { locate(it) }) {
+          is Located.Found -> back.images.first().uri
+          Located.Absent, null -> null
+          Located.Unknown -> return ImageDeletion.Failed
+        }
+      }
     val uris = listOfNotNull(backUri, documentUri)
     if (uris.isNotEmpty()) {
       val writable =
@@ -275,9 +297,32 @@ class FolderRepository(
       if (!deleted) return ImageDeletion.Failed
       hashes.delete(uris)
     }
-    // 同じ内容の画像がフォルダにまだあれば、名刺はその画像のものとして残す。
-    if (hash != null && findInFolder(hash) == null) cards.purge(hash)
+    if (hash != null && copies.isEmpty()) cards.purge(hash)
     return ImageDeletion.Deleted
+  }
+
+  /** 内容が同じ画像をフォルダで探した結果。 */
+  private sealed interface Located {
+    /** フォルダにある。同じ内容の画像が複数あれば、すべて入る。 */
+    class Found(val images: List<FolderImage>) : Located
+
+    /** フォルダを列挙でき、無いと確かめられた。 */
+    data object Absent : Located
+
+    /** フォルダを列挙できないか、読めない画像があり、有るとも無いとも言えない。 */
+    data object Unknown : Located
+  }
+
+  private suspend fun locate(hash: ContentHash): Located {
+    val listing = list() as? FolderListing.Listed ?: return Located.Unknown
+    val known = withContext(ioDispatcher) { mutex.withLock { contentHashes(listing.images) } }
+    val found = listing.images.filter { known[it.uri] == hash }
+    return when {
+      found.isNotEmpty() -> Located.Found(found)
+      // ハッシュを求められなかった画像があれば、それが探している画像かもしれない。
+      known.size < listing.images.size -> Located.Unknown
+      else -> Located.Absent
+    }
   }
 
   /**
@@ -287,15 +332,8 @@ class FolderRepository(
    */
   suspend fun backImage(front: ContentHash): FolderImage? = cards.backOf(front)?.let { findInFolder(it) }
 
-  private suspend fun findInFolder(hash: ContentHash): FolderImage? {
-    val listing = list() as? FolderListing.Listed ?: return null
-    val uri =
-      withContext(ioDispatcher) { mutex.withLock { contentHashes(listing.images) } }
-        .entries
-        .firstOrNull { it.value == hash }
-        ?.key ?: return null
-    return listing.images.first { it.uri == uri }
-  }
+  private suspend fun findInFolder(hash: ContentHash): FolderImage? =
+    (locate(hash) as? Located.Found)?.images?.first()
 
   /** 覚えているハッシュを使い、無いか古い画像だけを読んでハッシュを求める。 */
   private suspend fun contentHashes(images: List<FolderImage>): Map<String, ContentHash> {

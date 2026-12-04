@@ -123,6 +123,7 @@ fun ImageDetailScreen(
     onDelete = viewModel::delete,
     onDeleteCompletely = viewModel::deleteCompletely,
     onAddBack = if (canCaptureBack && isAnalysisReady) captureBack else null,
+    onAnalyzeAgain = if (isAnalysisReady) viewModel::analyzeAgain else null,
     loadImage = { file, sizePx -> images.load(file, sizePx) },
     modifier = modifier,
   )
@@ -141,6 +142,8 @@ internal fun ImageDetailScreen(
   onDeleteCompletely: () -> Unit = {},
   /** 裏を撮って解析し直す（ADR 0016）。スキャナか解析を使えないときは `null` にし、ボタンを出さない。 */
   onAddBack: (() -> Unit)? = null,
+  /** 足してある裏と表で解析し直す（ADR 0016）。解析を使えないときは `null`。 */
+  onAnalyzeAgain: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
   loadImage: CopiedImageLoader = { _, _ -> null },
 ) {
@@ -157,10 +160,10 @@ internal fun ImageDetailScreen(
         },
         actions = {
           if (loaded != null) {
-            DeleteImageAction(enabled = !loaded.isDeleting, onConfirm = onDeleteCompletely)
+            DeleteImageAction(enabled = !loaded.isBusy, onConfirm = onDeleteCompletely)
             TextButton(
               onClick = onShare,
-              enabled = !loaded.isDeleting,
+              enabled = !loaded.isBusy,
               modifier = Modifier.testTag(ImageDetailTestTags.SHARE),
             ) {
               Text(stringResource(R.string.detail_share))
@@ -182,7 +185,7 @@ internal fun ImageDetailScreen(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(16.dp).testTag(ImageDetailTestTags.MISSING),
           )
-        is ImageDetailUiState.Loaded -> Loaded(state, onDelete, loadImage, onAddBack)
+        is ImageDetailUiState.Loaded -> Loaded(state, onDelete, loadImage, onAddBack, onAnalyzeAgain)
       }
     }
   }
@@ -194,6 +197,7 @@ private fun Loaded(
   onDelete: (Uid) -> Unit,
   loadImage: CopiedImageLoader,
   onAddBack: (() -> Unit)?,
+  onAnalyzeAgain: (() -> Unit)?,
 ) {
   // 全画面で出している面。表は 0、裏は 1。
   var fullScreenSide by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -223,10 +227,21 @@ private fun Loaded(
       )
     }
     // 片面の名刺画像には、裏を後から足せる（ADR 0016）。
-    if (onAddBack != null && state.backFile == null) {
+    if (state.hasUnanalyzedBack) {
+      // 裏は足してあるが、まだ表と裏で解析していない。撮り直さずに解析し直せる。
+      if (onAnalyzeAgain != null) {
+        OutlinedButton(
+          onClick = onAnalyzeAgain,
+          enabled = !state.isBusy,
+          modifier = Modifier.fillMaxWidth().testTag(ImageDetailTestTags.ANALYZE_AGAIN),
+        ) {
+          Text(stringResource(R.string.back_analyze_again))
+        }
+      }
+    } else if (onAddBack != null && state.backFile == null) {
       OutlinedButton(
         onClick = onAddBack,
-        enabled = !state.isDeleting,
+        enabled = !state.isBusy,
         modifier = Modifier.fillMaxWidth().testTag(ImageDetailTestTags.ADD_BACK),
       ) {
         Text(stringResource(R.string.back_add_action_again))
@@ -241,7 +256,7 @@ private fun Loaded(
       SavedCardItem(
         index = index,
         card = card,
-        enabled = !state.isDeleting,
+        enabled = !state.isBusy,
         onDelete = { confirming = card.uid.toString() },
       )
     }
@@ -379,6 +394,7 @@ object ImageDetailTestTags {
   const val IMAGE = "detail_image"
   const val BACK_IMAGE = "detail_back_image"
   const val ADD_BACK = "detail_add_back"
+  const val ANALYZE_AGAIN = "detail_analyze_again"
   const val FULL_SCREEN = "detail_full_screen"
   const val CARD_COUNT = "detail_card_count"
   const val MISSING = "detail_missing"
