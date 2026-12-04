@@ -18,12 +18,14 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     CardEntity::class,
     FolderImageHashEntity::class,
   ],
-  version = 4,
+  version = 5,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
     // `candidate` と `card` に `fn_alt` 列を `NULL` 許容で足す。既存の行は `fn_alt` 無しのまま読める。
     AutoMigration(from = 3, to = 4),
+    // 部署（`org_unit`）と、携帯（`tel_cell`）・FAX（`fax`）の列を足す（ADR 0010）。既存の行は空のまま読める。
+    AutoMigration(from = 4, to = 5),
   ],
 )
 @TypeConverters(Converters::class)

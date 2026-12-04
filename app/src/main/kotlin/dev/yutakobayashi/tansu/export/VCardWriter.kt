@@ -38,9 +38,15 @@ internal object VCardWriter {
       add("FN;ALTID=1:${text(fnAlt)}")
     }
     details.n?.let { add("N:${structured(it, N_COMPONENTS)}") }
-    details.org?.let { add("ORG:${text(it)}") }
+    // 部署は `ORG` の 2 つ目の要素（組織の単位）にする（RFC 6350 6.6.4、ADR 0010）。
+    if (details.org != null || details.orgUnit != null) {
+      add("ORG:" + listOfNotNull(details.org?.let(::text).orEmpty(), details.orgUnit?.let(::text)).joinToString(";"))
+    }
     details.title?.let { add("TITLE:${text(it)}") }
-    details.tel.forEach { add("TEL:${text(it)}") }
+    // 名刺の番号は仕事用なので `work` を付ける。携帯と FAX は印字された表示から分けた（RFC 6350 6.4.1、ADR 0010）。
+    details.tel.forEach { add("TEL;TYPE=work,voice:${text(it)}") }
+    details.telCell.forEach { add("TEL;TYPE=cell:${text(it)}") }
+    details.fax.forEach { add("TEL;TYPE=work,fax:${text(it)}") }
     details.email.forEach { add("EMAIL:${text(it)}") }
     // 住所は区切りの無い 1 つの文字列で持つため、番地（3 番目の要素）にまとめて入れる。
     details.adr?.let { add("ADR:;;${text(it)};;;;") }

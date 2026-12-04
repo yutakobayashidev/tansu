@@ -249,8 +249,11 @@ private fun SavedCardItem(index: Int, card: Card, enabled: Boolean, onDelete: ()
       details.fnAlt?.let { PropertyRow(stringResource(R.string.property_fn_alt), it.value) }
       details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
       details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
+      details.orgUnit?.let { PropertyRow(stringResource(R.string.property_org_unit), it.value) }
       details.title?.let { PropertyRow(stringResource(R.string.property_title), it.value) }
       details.tel.forEach { PropertyRow(stringResource(R.string.property_tel), it.value) }
+      details.telCell.forEach { PropertyRow(stringResource(R.string.property_tel_cell), it.value) }
+      details.fax.forEach { PropertyRow(stringResource(R.string.property_fax), it.value) }
       details.email.forEach { PropertyRow(stringResource(R.string.property_email), it.value) }
       details.adr?.let { PropertyRow(stringResource(R.string.property_adr), it.value) }
       details.url?.let { PropertyRow(stringResource(R.string.property_url), it.value) }

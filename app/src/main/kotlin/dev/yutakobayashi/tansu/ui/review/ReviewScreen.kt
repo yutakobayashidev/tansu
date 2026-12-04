@@ -378,8 +378,11 @@ private fun Properties(index: Int, review: CandidateReview) {
     }
     details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
     details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
+    details.orgUnit?.let { PropertyRow(stringResource(R.string.property_org_unit), it.value) }
     details.title?.let { PropertyRow(stringResource(R.string.property_title), it.value) }
     details.tel.forEach { PropertyRow(stringResource(R.string.property_tel), it.value) }
+    details.telCell.forEach { PropertyRow(stringResource(R.string.property_tel_cell), it.value) }
+    details.fax.forEach { PropertyRow(stringResource(R.string.property_fax), it.value) }
     details.email.forEachIndexed { emailIndex, email ->
       PropertyRow(
         label = stringResource(R.string.property_email),

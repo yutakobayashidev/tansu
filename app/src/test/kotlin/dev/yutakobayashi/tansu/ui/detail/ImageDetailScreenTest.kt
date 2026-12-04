@@ -69,6 +69,25 @@ class ImageDetailScreenTest {
     composeTestRule.onAllNodesWithText(string(R.string.property_fn_alt)).assertCountEquals(1)
   }
 
+  /** ADR 0010: 部署・携帯・FAX は、値がある名刺にだけそれぞれの行として出る。 */
+  @Test
+  fun orgUnitAndPhoneKindsAreShownWithTheirLabels() {
+    val typed =
+      Card.of(
+        Uid(UUID(0, 4)),
+        PropertyValue.of("山田 次郎")!!,
+        CardDetails.fromRaw(orgUnit = "営業部", telCell = listOf("090-0000-0000"), fax = listOf("03-0000-0001")),
+      )
+    show(ImageDetailUiState.Loaded(FILE, listOf(typed)))
+
+    composeTestRule.onNodeWithText(string(R.string.property_org_unit)).assertIsDisplayed()
+    composeTestRule.onNodeWithText("営業部").assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.property_tel_cell)).assertIsDisplayed()
+    composeTestRule.onNodeWithText("090-0000-0000").assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.property_fax)).assertIsDisplayed()
+    composeTestRule.onNodeWithText("03-0000-0001").assertIsDisplayed()
+  }
+
   @Test
   fun deletingAsksFirstAndSaysTheOriginalStays() {
     show(ImageDetailUiState.Loaded(FILE, listOf(YAMADA, SATO)))

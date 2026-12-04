@@ -20,8 +20,11 @@ data class ReadCard(
   @SerialName("fn_alt") val fnAlt: String?,
   val n: String?,
   val org: String?,
+  @SerialName("org_unit") val orgUnit: String?,
   val title: String?,
   val tel: List<String>,
+  @SerialName("tel_cell") val telCell: List<String>,
+  val fax: List<String>,
   val email: List<String>,
   val adr: String?,
   val url: String?,
@@ -44,11 +47,15 @@ object CardReading {
     "You read business cards in a photo. Return one element in `cards` for every business card " +
       "visible in the image, including cards that are partly visible. Copy text exactly as printed: " +
       "do not translate, guess, complete or normalize values. Use null for a property that is not " +
-      "printed and an empty array when there is no TEL or EMAIL. If no business card is visible, " +
+      "printed and an empty array when there is no number or email of that kind. If no business card is visible, " +
       "return an empty `cards` array. Property names follow vCard 4.0. `fn` is the person's name as " +
       "printed in the largest type on the card. `fn_alt` is the same person's name when it is also " +
       "printed in a different script (for example kanji and Latin letters); use null if it is not. " +
-      "Copy both as printed: do not transliterate a name into another script or guess either value."
+      "Copy both as printed: do not transliterate a name into another script or guess either value. " +
+      "`org` is the organization name and `org_unit` is the department or division printed with it; " +
+      "`title` is only the job title. `tel_cell` holds phone numbers labelled as mobile (for example " +
+      "Mobile, Cell, M, 携帯), `fax` holds numbers labelled as fax (for example FAX, F), and `tel` holds " +
+      "every other phone number. Decide the kind only from a printed label and copy each number without it."
 
   /** `json_schema` の厳格モードに合わせ、未知のキーや欠けたキーを応答不正として扱う。 */
   private val payloadJson = Json { ignoreUnknownKeys = false }
@@ -82,8 +89,11 @@ object CardReading {
         "fn_alt" to nullableString,
         "n" to nullableString,
         "org" to nullableString,
+        "org_unit" to nullableString,
         "title" to nullableString,
         "tel" to stringArray,
+        "tel_cell" to stringArray,
+        "fax" to stringArray,
         "email" to stringArray,
         "adr" to nullableString,
         "url" to nullableString,

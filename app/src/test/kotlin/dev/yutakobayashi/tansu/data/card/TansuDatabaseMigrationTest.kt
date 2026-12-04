@@ -78,6 +78,33 @@ class TansuDatabaseMigrationTest {
     assertNull(candidate.details.fnAlt)
   }
 
+  /** ADR 0010: 部署・携帯・FAX の列を加える前（版 4）に保存した名刺は、それらが空のまま読める。 */
+  @Test
+  fun cardsSavedInVersion4AreReadWithoutOrgUnitOrPhoneKinds() = runTest {
+    createDatabase(version = 4) { db ->
+      db.insertOrThrow("source_image", null, ContentValues().apply {
+        put("content_hash", HASH)
+        put("copied_file", HASH)
+      })
+      db.insertOrThrow("card", null, emptyDetails().apply {
+        put("uid", UID)
+        put("source_image", HASH)
+        put("fn", "山田 太郎")
+        put("title", "営業部 部長")
+        put("tel", "[\"03-0000-0000\",\"090-0000-0000\"]")
+      })
+    }
+
+    val dao = TansuDatabase.build(context, DATABASE).also { database = it }.cardDao()
+
+    val details = dao.savedCards().single().toDomain().card.details
+    assertEquals("営業部 部長", details.title?.value)
+    assertEquals(listOf("03-0000-0000", "090-0000-0000"), details.tel.map { it.value })
+    assertNull(details.orgUnit)
+    assertEquals(emptyList<String>(), details.telCell.map { it.value })
+    assertEquals(emptyList<String>(), details.fax.map { it.value })
+  }
+
   /** [version] の schema の表と索引を作り、Room が記録する版と識別ハッシュを書いてから [seed] で行を入れる。 */
   private fun createDatabase(version: Int, seed: (SQLiteDatabase) -> Unit) {
     val schema = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject.getValue("database").jsonObject
