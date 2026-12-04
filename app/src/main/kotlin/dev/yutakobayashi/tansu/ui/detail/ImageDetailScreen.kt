@@ -256,7 +256,13 @@ private fun SavedCardItem(index: Int, card: Card, enabled: Boolean, onDelete: ()
       details.fax.forEach { PropertyRow(stringResource(R.string.property_fax), it.value) }
       details.email.forEach { PropertyRow(stringResource(R.string.property_email), it.value) }
       details.adr?.let { PropertyRow(stringResource(R.string.property_adr), it.value) }
-      details.url?.let { PropertyRow(stringResource(R.string.property_url), it.value) }
+      details.url.forEach { PropertyRow(stringResource(R.string.property_url), it.value) }
+      details.social.forEach { profile ->
+        PropertyRow(
+          stringResource(R.string.property_social),
+          profile.service?.let { "${it.value}: ${profile.value.value}" } ?: profile.value.value,
+        )
+      }
       details.note?.let { PropertyRow(stringResource(R.string.property_note), it.value) }
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = onDelete, enabled = enabled, modifier = Modifier.testTag(ImageDetailTestTags.delete(index))) {

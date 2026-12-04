@@ -392,7 +392,13 @@ private fun Properties(index: Int, review: CandidateReview) {
       )
     }
     details.adr?.let { PropertyRow(stringResource(R.string.property_adr), it.value) }
-    details.url?.let { PropertyRow(stringResource(R.string.property_url), it.value) }
+    details.url.forEach { PropertyRow(stringResource(R.string.property_url), it.value) }
+    details.social.forEach { profile ->
+      PropertyRow(
+        stringResource(R.string.property_social),
+        profile.service?.let { "${it.value}: ${profile.value.value}" } ?: profile.value.value,
+      )
+    }
     details.note?.let { PropertyRow(stringResource(R.string.property_note), it.value) }
   }
 }

@@ -96,6 +96,7 @@ class AnalysisFixtureTest {
         email = card.email,
         adr = card.adr,
         url = card.url,
+        social = card.social.mapNotNull { dev.yutakobayashi.tansu.domain.SocialProfile.of(it.service, it.value) },
         note = card.note,
       ),
     )

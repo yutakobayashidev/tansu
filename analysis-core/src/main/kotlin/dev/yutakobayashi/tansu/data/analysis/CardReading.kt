@@ -27,9 +27,14 @@ data class ReadCard(
   val fax: List<String>,
   val email: List<String>,
   val adr: String?,
-  val url: String?,
+  val url: List<String>,
+  val social: List<ReadSocialProfile>,
   val note: String?,
 )
+
+/** 名刺に印字された SNS のアカウント。サービス名が印字されていなければ [service] は `null`（ADR 0011）。 */
+@Serializable
+data class ReadSocialProfile(val service: String?, val value: String)
 
 /** `json_schema` の応答形式で受け取る本体。 */
 @Serializable
@@ -55,7 +60,11 @@ object CardReading {
       "`org` is the organization name and `org_unit` is the department or division printed with it; " +
       "`title` is only the job title. `tel_cell` holds phone numbers labelled as mobile (for example " +
       "Mobile, Cell, M, 携帯), `fax` holds numbers labelled as fax (for example FAX, F), and `tel` holds " +
-      "every other phone number. Decide the kind only from a printed label and copy each number without it."
+      "every other phone number. Decide the kind only from a printed label and copy each number without it. " +
+      "`url` holds every website address printed. `social` holds social media accounts: `value` is the " +
+      "handle or profile URL as printed, and `service` is the service name (for example X, Instagram, " +
+      "LinkedIn, GitHub) when its name or logo is printed next to it, otherwise null. Put a social media " +
+      "profile URL in `social`, not in `url`."
 
   /** `json_schema` の厳格モードに合わせ、未知のキーや欠けたキーを応答不正として扱う。 */
   private val payloadJson = Json { ignoreUnknownKeys = false }
@@ -96,7 +105,20 @@ object CardReading {
         "fax" to stringArray,
         "email" to stringArray,
         "adr" to nullableString,
-        "url" to nullableString,
+        "url" to stringArray,
+        "social" to
+          buildJsonObject {
+            put("type", "array")
+            putJsonObject("items") {
+              put("type", "object")
+              putJsonObject("properties") {
+                put("service", nullableString)
+                putJsonObject("value") { put("type", "string") }
+              }
+              put("required", buildJsonArray { add(JsonPrimitive("service")); add(JsonPrimitive("value")) })
+              put("additionalProperties", false)
+            }
+          },
         "note" to nullableString,
       )
     val card = buildJsonObject {

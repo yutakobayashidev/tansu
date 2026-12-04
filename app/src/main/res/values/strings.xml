@@ -47,6 +47,7 @@
     <string name="property_email">メール</string>
     <string name="property_adr">住所</string>
     <string name="property_url">URL</string>
+    <string name="property_social">SNS</string>
     <string name="property_note">メモ</string>
 
     <string name="saved_images_action">保存済み</string>

@@ -4,6 +4,7 @@ import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CardDetails
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.SocialProfile
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +90,7 @@ private fun ReadCard.toCandidate(sourceImage: ContentHash): Candidate =
         email = email,
         adr = adr,
         url = url,
+        social = social.mapNotNull { SocialProfile.of(it.service, it.value) },
         note = note,
       ),
   )

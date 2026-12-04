@@ -151,7 +151,7 @@ class ChatCompletionsAnalysisClientTest {
 
     const val CARDS_JSON =
       """{"cards":[{"fn":"山田 太郎","fn_alt":"Taro Yamada","n":"山田;太郎;;;","org":"Example 株式会社","org_unit":null,""" +
-        """"title":null,"tel":["03-0000-0000"],"tel_cell":[],"fax":[],"email":["taro@example.com"],"adr":null,"url":null,"note":null}]}"""
+        """"title":null,"tel":["03-0000-0000"],"tel_cell":[],"fax":[],"email":["taro@example.com"],"adr":null,"url":[],"social":[],"note":null}]}"""
 
     val EXPECTED_CARD =
       ReadCard(
@@ -166,7 +166,8 @@ class ChatCompletionsAnalysisClientTest {
         fax = emptyList(),
         email = listOf("taro@example.com"),
         adr = null,
-        url = null,
+        url = emptyList(),
+        social = emptyList(),
         note = null,
       )
   }

@@ -18,7 +18,7 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     CardEntity::class,
     FolderImageHashEntity::class,
   ],
-  version = 5,
+  version = 6,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
@@ -26,6 +26,8 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     AutoMigration(from = 3, to = 4),
     // 部署（`org_unit`）と、携帯（`tel_cell`）・FAX（`fax`）の列を足す（ADR 0010）。既存の行は空のまま読める。
     AutoMigration(from = 4, to = 5),
+    // URL を複数持つ `urls` と、SNS の `social` の列を足す（ADR 0011）。以前の `url` 列は読むだけにする。
+    AutoMigration(from = 5, to = 6),
   ],
 )
 @TypeConverters(Converters::class)

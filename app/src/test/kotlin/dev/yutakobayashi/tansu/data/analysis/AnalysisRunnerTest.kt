@@ -188,6 +188,6 @@ class AnalysisRunnerTest {
     const val CARD_JSON =
       """{"cards":[{"fn":"山田 太郎","fn_alt":null,"n":null,"org":null,"org_unit":null,"title":null,"tel":[],""" +
         """"tel_cell":[],"fax":[],"email":[],""" +
-        """"adr":null,"url":null,"note":" "}]}"""
+        """"adr":null,"url":[],"social":[],"note":" "}]}"""
   }
 }

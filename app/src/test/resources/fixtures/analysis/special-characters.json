@@ -12,7 +12,8 @@
       "fax": [],
       "email": ["jiro.takahashi@example.org"],
       "adr": null,
-      "url": null,
+      "url": [],
+      "social": [],
       "note": "1行目\r\n2行目"
     }
   ]

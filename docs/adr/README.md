@@ -24,4 +24,5 @@
 | [0007](0007-auth-method-provides-analysis-client.md) | Accepted | 認証方式ごとに資格情報を束ねた解析クライアントを提供する。SIWC は Responses API、BYO は Chat Completions |
 | [0008](0008-keep-alternate-script-name-as-second-fn.md) | Accepted（CSV ヘッダは 0010 で置換） | 別の文字で併記された氏名を `fn_alt` として残し、vCard では同じ `ALTID` の 2 つ目の `FN`、CSV では `fn_alt` 列に出す |
 | [0009](0009-enable-siwc-by-default.md) | Accepted | SIWC を既定で有効にする（`tansu.siwc=true`）。フラグは残し、認証方式の既定は API キーのまま。ボタンはロゴなし |
-| [0010](0010-split-phone-kinds-and-org-unit.md) | Accepted | 電話番号を携帯（`TEL;TYPE=cell`）・FAX（`TEL;TYPE=work,fax`）・その他に分け、部署を `ORG` の単位として持つ。CSV に `org_unit`・`tel_cell`・`fax` 列を加える |
+| [0010](0010-split-phone-kinds-and-org-unit.md) | Accepted（CSV ヘッダは 0011 で置換） | 電話番号を携帯（`TEL;TYPE=cell`）・FAX（`TEL;TYPE=work,fax`）・その他に分け、部署を `ORG` の単位として持つ。CSV に `org_unit`・`tel_cell`・`fax` 列を加える |
+| [0011](0011-multiple-urls-and-social-profiles.md) | Accepted | URL を複数持ち、SNS を `social`（サービス名と印字どおりの値）として分ける。ハンドルの URL は書き出すときに規則で組み立て、`SOCIALPROFILE` と `URL` に出す |

@@ -11,11 +11,11 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
  * - 値の無い項目は空のセルにする
  */
 internal object CsvWriter {
-  /** 列名と並び順は公開契約として固定する（ADR 0004・ADR 0008・ADR 0010）。 */
+  /** 列名と並び順は公開契約として固定する（ADR 0004・ADR 0008・ADR 0010・ADR 0011）。 */
   val HEADER =
     listOf(
-      "uid", "fn", "fn_alt", "n", "org", "org_unit", "title", "tel", "tel_cell", "fax", "email", "adr", "url", "note",
-      "photo_sha256",
+      "uid", "fn", "fn_alt", "n", "org", "org_unit", "title", "tel", "tel_cell", "fax", "email", "adr", "url", "social",
+      "note", "photo_sha256",
     )
 
   private const val CRLF = "\r\n"
@@ -44,7 +44,11 @@ internal object CsvWriter {
       details.fax.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
       details.email.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
       details.adr.orEmpty(),
-      details.url.orEmpty(),
+      details.url.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
+      // サービス名があれば `サービス名=値` にする。サービス名に `=` は入らないので、最初の `=` で分けられる。
+      details.social.joinToString(MULTI_VALUE_SEPARATOR) { profile ->
+        profile.service?.let { "${it.value}=${profile.value.value}" } ?: profile.value.value
+      },
       details.note.orEmpty(),
       export.sourceImage.value,
     )

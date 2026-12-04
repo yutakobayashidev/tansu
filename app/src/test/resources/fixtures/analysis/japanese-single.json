@@ -12,7 +12,8 @@
       "fax": ["03-0000-0001"],
       "email": ["taro.yamada@example.co.jp"],
       "adr": "〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F",
-      "url": "https://www.example.co.jp/",
+      "url": ["https://www.example.co.jp/"],
+      "social": [{"service": "X", "value": "@taro_sample"}, {"service": null, "value": "@taro@social.example"}],
       "note": null
     }
   ]

@@ -1,6 +1,7 @@
 package dev.yutakobayashi.tansu.export
 
 import dev.yutakobayashi.tansu.domain.PropertyValue
+import dev.yutakobayashi.tansu.domain.SocialProfile
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 
@@ -50,10 +51,47 @@ internal object VCardWriter {
     details.email.forEach { add("EMAIL:${text(it)}") }
     // 住所は区切りの無い 1 つの文字列で持つため、番地（3 番目の要素）にまとめて入れる。
     details.adr?.let { add("ADR:;;${text(it)};;;;") }
-    details.url?.let { add("URL:${uri(it)}") }
+    details.url.forEach { add("URL:${uri(it.value)}") }
     details.note?.let { add("NOTE:${text(it)}") }
+    details.social.forEach { addSocialProfile(it) }
     export.photo?.let { add("PHOTO:data:image/jpeg;base64,${Base64.getEncoder().encodeToString(it)}") }
     add("END:VCARD")
+  }
+
+  /**
+   * SNS のアカウントを `SOCIALPROFILE`（RFC 9554 3.5）で出す。Google の連絡先などは `URL` しかリンクとして
+   * 取り込まないため、URL が分かるときは `URL` の行も足す（ADR 0011）。
+   *
+   * - 印字された値が URL: `SOCIALPROFILE` と `URL` にそのまま出す
+   * - サービス名があるハンドル: `SOCIALPROFILE;VALUE=text` で印字どおりに出し、規則で組み立てた URL を `URL` に足す
+   * - サービス名の無いハンドル: `SOCIALPROFILE` の TEXT 値にはサービス名が必須なので、`@user@host` の形なら
+   *   組み立てた URL で出し、それ以外は `NOTE` に印字どおり残す
+   */
+  private fun MutableList<String>.addSocialProfile(profile: SocialProfile) {
+    val service = profile.service?.let { ";SERVICE-TYPE=${param(it.value)}" }.orEmpty()
+    val printed = SocialProfileLinks.printedUrl(profile)
+    val derived = SocialProfileLinks.derivedUrl(profile)
+    when {
+      printed != null -> {
+        add("SOCIALPROFILE$service:${uri(printed)}")
+        add("URL:${uri(printed)}")
+      }
+      profile.service != null -> {
+        add("SOCIALPROFILE$service;VALUE=text:${text(profile.value)}")
+        derived?.let { add("URL:${uri(it)}") }
+      }
+      derived != null -> {
+        add("SOCIALPROFILE:${uri(derived)}")
+        add("URL:${uri(derived)}")
+      }
+      else -> add("NOTE:${text(profile.value)}")
+    }
+  }
+
+  /** パラメータ値。`;`・`:`・`,` を含むなら引用符で囲む。引用符と改行は値に入れられないので置き換える（RFC 6350 5）。 */
+  private fun param(value: String): String {
+    val cleaned = value.replace("\"", "'").replace(LINE_BREAK, " ")
+    return if (cleaned.any { it == ';' || it == ':' || it == ',' }) "\"$cleaned\"" else cleaned
   }
 
   /** テキスト値。`\`・`,`・`;`・改行をエスケープする（RFC 6350 3.4）。 */
@@ -71,7 +109,7 @@ internal object VCardWriter {
   }
 
   /** URI 値。エスケープは要らないが、改行が残ると行の区切りと混ざるため `\n` にする。 */
-  private fun uri(value: PropertyValue): String = value.value.replace(LINE_BREAK, "\\\\n")
+  private fun uri(value: String): String = value.replace(LINE_BREAK, "\\\\n")
 
   private fun escapeComponent(value: String): String =
     value.replace("\\", "\\\\").replace(",", "\\,").replace(LINE_BREAK, "\\\\n")
