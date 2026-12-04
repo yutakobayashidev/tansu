@@ -39,6 +39,7 @@
     <string name="property_fn_alt">別表記</string>
     <string name="property_n">姓名の構成</string>
     <string name="property_org">組織</string>
+    <string name="property_org_alt">組織の別表記</string>
     <string name="property_org_unit">部署</string>
     <string name="property_title">役職</string>
     <string name="property_tel">電話</string>

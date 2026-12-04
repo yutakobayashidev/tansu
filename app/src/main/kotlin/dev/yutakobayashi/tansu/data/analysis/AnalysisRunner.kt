@@ -82,6 +82,7 @@ private fun ReadCard.toCandidate(sourceImage: ContentHash): Candidate =
         fnAlt = fnAlt,
         n = n,
         org = org,
+        orgAlt = orgAlt,
         orgUnit = orgUnit,
         title = title,
         tel = tel,

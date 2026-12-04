@@ -3,7 +3,8 @@ VERSION:4.0
 UID:urn:uuid:00000000-0000-4000-8000-000000000001
 FN:山田 太郎
 N:山田;太郎;;;
-ORG:株式会社サンプル商事;営業部
+ORG;ALTID=1:株式会社サンプル商事;営業部
+ORG;ALTID=1:Sample Trading Co.\, Ltd.
 TITLE:部長
 TEL;TYPE=work,voice:03-0000-0000
 TEL;TYPE=cell:090-0000-0000
@@ -12,6 +13,7 @@ EMAIL:taro.yamada@example.co.jp
 ADR:;;〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F;
  ;;;
 URL:https://www.example.co.jp/
+URL:https://www.example.jp/recruit
 SOCIALPROFILE;SERVICE-TYPE=X;VALUE=text:@taro_sample
 URL:https://x.com/taro_sample
 SOCIALPROFILE:https://social.example/@taro

@@ -20,6 +20,7 @@ data class ReadCard(
   @SerialName("fn_alt") val fnAlt: String?,
   val n: String?,
   val org: String?,
+  @SerialName("org_alt") val orgAlt: String?,
   @SerialName("org_unit") val orgUnit: String?,
   val title: String?,
   val tel: List<String>,
@@ -57,7 +58,9 @@ object CardReading {
       "printed in the largest type on the card. `fn_alt` is the same person's name when it is also " +
       "printed in a different script (for example kanji and Latin letters); use null if it is not. " +
       "Copy both as printed: do not transliterate a name into another script or guess either value. " +
-      "`org` is the organization name and `org_unit` is the department or division printed with it; " +
+      "`org` is the organization name as printed in the largest type, `org_alt` is the same organization's " +
+      "name when it is also printed in a different script or language (for example Japanese and English), " +
+      "otherwise null, and `org_unit` is the department or division printed with it; " +
       "`title` is only the job title. `tel_cell` holds phone numbers labelled as mobile (for example " +
       "Mobile, Cell, M, 携帯), `fax` holds numbers labelled as fax (for example FAX, F), and `tel` holds " +
       "every other phone number. Decide the kind only from a printed label and copy each number without it. " +
@@ -98,6 +101,7 @@ object CardReading {
         "fn_alt" to nullableString,
         "n" to nullableString,
         "org" to nullableString,
+        "org_alt" to nullableString,
         "org_unit" to nullableString,
         "title" to nullableString,
         "tel" to stringArray,

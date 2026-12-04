@@ -378,6 +378,7 @@ private fun Properties(index: Int, review: CandidateReview) {
     }
     details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
     details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
+    details.orgAlt?.let { PropertyRow(stringResource(R.string.property_org_alt), it.value) }
     details.orgUnit?.let { PropertyRow(stringResource(R.string.property_org_unit), it.value) }
     details.title?.let { PropertyRow(stringResource(R.string.property_title), it.value) }
     details.tel.forEach { PropertyRow(stringResource(R.string.property_tel), it.value) }
