@@ -112,7 +112,7 @@
     <string name="detail_delete_title">「%1$s」を削除しますか？</string>
     <string name="detail_delete_body">名刺を削除すると、書き出しにも含まれなくなります。元に戻せません。フォルダにある元の画像は削除しません。</string>
     <string name="detail_delete_body_last">この画像から保存した最後の名刺です。削除すると、この画像は「保存済み」からも消えます。元に戻せません。フォルダにある元の画像は削除しません。</string>
-    <string name="back_add_action">裏を撮って解析</string>
+    <string name="back_add_short">裏を追加</string>
     <string name="back_add_action_again">裏を撮って解析し直す</string>
     <string name="back_analyze_again">表と裏で解析し直す</string>
     <string name="back_add_not_writable">フォルダに書き込めないため、裏を保存できません。ホームでフォルダを選び直し、書き込みを許可してください。</string>

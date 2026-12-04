@@ -187,6 +187,19 @@ internal fun ReviewScreen(
             state is ReviewUiState.NotAnalyzed ||
               state is ReviewUiState.Unavailable ||
               (state is ReviewUiState.Reviewing && !state.isSaving)
+          // 片面の画像には、裏を後から足せる（ADR 0016）。足すと、表と裏で解析する。
+          // 候補を見る場所を狭めないよう、画像の下ではなく上部のバーに置く。
+          val canAddBack =
+            state is ReviewUiState.NotAnalyzed || (state is ReviewUiState.Reviewing && !state.isSaving)
+          if (onAddBack != null && loadBackImage == null && canAddBack) {
+            TextButton(
+              onClick = onAddBack,
+              enabled = isSettingsComplete,
+              modifier = Modifier.testTag(ReviewTestTags.ADD_BACK),
+            ) {
+              Text(stringResource(R.string.back_add_short))
+            }
+          }
           DeleteImageAction(enabled = canDelete, onConfirm = onDeleteImage)
         },
       )
@@ -204,22 +217,6 @@ internal fun ReviewScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LabeledImage(R.string.detail_front, loadImage, Modifier.weight(1f).testTag(ReviewTestTags.IMAGE))
           LabeledImage(R.string.detail_back, loadBackImage, Modifier.weight(1f).testTag(ReviewTestTags.BACK_IMAGE))
-        }
-      }
-      // 片面の画像には、裏を後から足せる（ADR 0016）。足すと、表と裏で解析する。
-      val canAddBack =
-        state is ReviewUiState.NotAnalyzed || (state is ReviewUiState.Reviewing && !state.isSaving)
-      if (onAddBack != null && loadBackImage == null && canAddBack) {
-        OutlinedButton(
-          onClick = onAddBack,
-          enabled = isSettingsComplete,
-          modifier = Modifier.fillMaxWidth().testTag(ReviewTestTags.ADD_BACK),
-        ) {
-          Text(
-            stringResource(
-              if (state is ReviewUiState.Reviewing) R.string.back_add_action_again else R.string.back_add_action
-            )
-          )
         }
       }
       if (state is ReviewUiState.Reviewing && state.replaces > 0) {
