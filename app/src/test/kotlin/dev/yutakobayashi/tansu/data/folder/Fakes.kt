@@ -36,6 +36,12 @@ class FakeFolderAccess : FolderAccess {
   /** この名前の画像への書き込みを [IOException] で失敗させる。 */
   var failWritingName: String? = null
 
+  /** `null` でなければ、[createImage] でこの例外を投げる（provider の作りによる失敗）。 */
+  var createFailure: RuntimeException? = null
+
+  /** 同じ名前があったときの provider のように、作った document の名前を変える。 */
+  var renameOnCreate: ((String) -> String)? = null
+
   override fun persist(treeUri: String) {
     persisted += treeUri
     if (grantsWrite) writable += treeUri else writable -= treeUri
@@ -52,10 +58,15 @@ class FakeFolderAccess : FolderAccess {
 
   override fun createImage(treeUri: String, displayName: String): String {
     if (treeUri !in writable) throw SecurityException("read only")
-    val document = FakeDocument.of(treeUri, displayName, lastModified = null, bytes = ByteArray(0))
+    createFailure?.let { throw it }
+    val actualName = renameOnCreate?.invoke(displayName) ?: displayName
+    val document = FakeDocument.of(treeUri, actualName, lastModified = null, bytes = ByteArray(0))
     documents += document
     return document.document.uri
   }
+
+  override fun displayName(documentUri: String): String? =
+    documents.firstOrNull { it.document.uri == documentUri }?.document?.displayName
 
   override fun openOutput(documentUri: String): OutputStream {
     val index = documents.indexOfFirst { it.document.uri == documentUri }
