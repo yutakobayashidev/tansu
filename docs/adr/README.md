@@ -17,7 +17,7 @@
 |---|---|---|
 | [0001](0001-dual-auth-byo-first-with-flagged-chatgpt-sign-in.md) | Accepted（認証インターフェースの形は 0007 で置換） | 両対応。BYO を先行出荷し、SIWC は機能フラグで隔離 |
 | [0002](0002-select-image-folder-via-saf.md) | Accepted | 名刺画像フォルダは SAF で指定する |
-| [0003](0003-extract-all-cards-and-keep-original-images.md) | Accepted | 1画像を解析して N 件の候補を全件扱い、画像は無加工で複製保持する |
+| [0003](0003-extract-all-cards-and-keep-original-images.md) | Accepted（入力は 0014 で表と裏の組にも拡張） | 1画像を解析して N 件の候補を全件扱い、画像は無加工で複製保持する |
 | [0004](0004-export-vcard4-and-csv-with-conditional-photo.md) | Accepted（CSV ヘッダは 0008 で置換） | 出力は vCard 4.0 + CSV とし、PHOTO は候補が1件のときだけ縮小版を埋め込む。CSV は `photo_sha256` で画像を参照する |
 | [0005](0005-delete-saved-cards-in-v1.md) | Accepted | 保存済み名刺の削除を v1 に含める。最後の 1 件を消すと複製も削除し、原本は残す |
 | [0006](0006-siwc-feature-flag-via-gradle-property.md) | Accepted（既定値は 0009 で変更） | SIWC の機能フラグは `buildConfig = false` のまま Gradle property で SIWC モジュールの組み込みを切り替える |
@@ -27,3 +27,5 @@
 | [0010](0010-split-phone-kinds-and-org-unit.md) | Accepted（CSV ヘッダは 0011 で置換） | 電話番号を携帯（`TEL;TYPE=cell`）・FAX（`TEL;TYPE=work,fax`）・その他に分け、部署を `ORG` の単位として持つ。CSV に `org_unit`・`tel_cell`・`fax` 列を加える |
 | [0011](0011-multiple-urls-and-social-profiles.md) | Accepted（CSV ヘッダは 0012 で置換） | URL を複数持ち、SNS を `social`（サービス名と印字どおりの値）として分ける。ハンドルの URL は書き出すときに規則で組み立て、`SOCIALPROFILE` と `URL` に出す |
 | [0012](0012-rfc3986-links-and-alternate-org-name.md) | Accepted | 印字された URL は書き出すときに RFC 3986 の URI にする（スキームの無い書き方は DNS 名として正しいときだけ `https://` を補う）。組織名の別表記を `org_alt` として残す |
+| [0013](0013-read-qr-codes-on-device-and-prefer-them.md) | Accepted | 名刺の QR コードを端末内（ML Kit）で読み、連絡先は同じ人の候補に重ねて QR の値を優先する。URL は候補が 1 件のときだけ足す |
+| [0014](0014-capture-with-document-scanner-and-two-sided-cards.md) | Accepted | ML Kit のドキュメントスキャナで撮影を内蔵し、最大 2 ページを表と裏の組として 1 回の要求で解析する |
