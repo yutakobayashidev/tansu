@@ -9,6 +9,7 @@ import dev.yutakobayashi.tansu.data.card.SourceImageFiles
 import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
+import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import java.io.ByteArrayInputStream
@@ -20,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -285,6 +287,100 @@ class FolderRepositoryTest {
     assertEquals(emptyList<FakeDocument>(), access.documents)
   }
 
+  @Test
+  fun savingOnePageDoesNotRecordATwoSidedCard() = runTest {
+    // ADR 0014: 片面は組を作らず、これまでの 1 枚と同じに扱う。
+    repository.select(TREE)
+
+    repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
+
+    assertNull(cards.backOf(hash(NEW)))
+    val listed = repository.withProgress((repository.list() as FolderListing.Listed).images).single()
+    assertFalse(listed.isTwoSided)
+  }
+
+  @Test
+  fun savingTwoPagesRecordsTheFrontAndBackByContentHash() = runTest {
+    repository.select(TREE)
+
+    repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+
+    assertEquals(hash(AWAITING), cards.backOf(hash(NEW)))
+  }
+
+  @Test
+  fun listingHidesTheBackAndMarksTheFront() = runTest {
+    // ADR 0014: 裏は一覧に出さず、表に「両面」の印を付ける。
+    access.documents += document("other.jpg", lastModified = 1_000, bytes = COMPLETED)
+    repository.select(TREE)
+    repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+
+    val images = repository.withProgress((repository.list() as FolderListing.Listed).images)
+
+    assertEquals(setOf("tansu-20261204-093005-1.jpg", "other.jpg"), images.map { it.displayName }.toSet())
+    assertEquals(
+      mapOf("tansu-20261204-093005-1.jpg" to true, "other.jpg" to false),
+      images.associate { it.displayName to it.isTwoSided },
+    )
+  }
+
+  @Test
+  fun backStaysHiddenWhenTheFrontIsGone() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+    access.delete(saved[0].uri)
+
+    val images = repository.withProgress((repository.list() as FolderListing.Listed).images)
+
+    assertTrue(images.isEmpty())
+  }
+
+  @Test
+  fun frontWithoutItsBackIsNotMarked() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+    access.delete(saved[1].uri)
+
+    val image = repository.withProgress((repository.list() as FolderListing.Listed).images).single()
+
+    assertEquals(saved[0].uri, image.uri)
+    assertFalse(image.isTwoSided)
+  }
+
+  @Test
+  fun importBackCopiesTheBackFromTheFolder() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+    val front = repository.import(saved[0].uri).sourceImage
+
+    assertTrue(repository.importBack(front))
+
+    val back = cards.backImage(front)!!
+    assertEquals(hash(AWAITING), back.contentHash)
+    assertArrayEquals(AWAITING, cards.file(back).readBytes())
+  }
+
+  @Test
+  fun importBackOfAOneSidedCardDoesNothing() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
+    val front = repository.import(saved[0].uri).sourceImage
+
+    assertFalse(repository.importBack(front))
+    assertNull(cards.backImage(front))
+  }
+
+  @Test
+  fun importBackWithoutTheBackInTheFolderFallsBackToTheFront() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+    val front = repository.import(saved[0].uri).sourceImage
+    access.delete(saved[1].uri)
+
+    assertFalse(repository.importBack(front))
+    assertNull(cards.backImage(front))
+  }
+
   private companion object {
     const val DATABASE = "folder-repository-test.db"
     const val TREE = "content://provider/tree/cards"
@@ -293,5 +389,8 @@ class FolderRepositoryTest {
     val NEW = ByteArray(1024) { (it * 7 % 253).toByte() }
     val AWAITING = ByteArray(1024) { (it * 11 % 251).toByte() }
     val COMPLETED = ByteArray(1024) { (it * 13 % 241).toByte() }
+
+    fun hash(bytes: ByteArray): ContentHash =
+      ContentHash(java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
   }
 }

@@ -25,18 +25,21 @@ internal object ResponsesProtocol {
    *
    * 指示文は `instructions` に置き、system ロールのメッセージは送らない。`temperature` と
    * `max_output_tokens` も送らない。SIWC で受け付けるかを確かめていないため（実験記録 E1–E3）。
+   * [images] は 1 枚か、表と裏の 2 枚（ADR 0014）で、1 つの user メッセージに順に並べる。
    */
-  fun requestBody(model: String, image: AnalysisImage): String =
+  fun requestBody(model: String, images: List<AnalysisImage>): String =
     buildJsonObject {
         put("model", model)
-        put("instructions", CardReading.INSTRUCTIONS)
+        put("instructions", CardReading.instructions(images.size))
         putJsonArray("input") {
           addJsonObject {
             put("role", "user")
             putJsonArray("content") {
-              addJsonObject {
-                put("type", "input_image")
-                put("image_url", CardReading.dataUrl(image))
+              for (image in images) {
+                addJsonObject {
+                  put("type", "input_image")
+                  put("image_url", CardReading.dataUrl(image))
+                }
               }
             }
           }

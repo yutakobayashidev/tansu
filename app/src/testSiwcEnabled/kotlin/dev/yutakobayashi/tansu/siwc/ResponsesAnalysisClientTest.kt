@@ -50,7 +50,7 @@ class ResponsesAnalysisClientTest {
       diagnostics = { unsupportedParams += it },
     )
 
-  private suspend fun analyze() = client().analyze(TOKEN, MODEL, AnalysisImage(IMAGE, "image/png"))
+  private suspend fun analyze() = client().analyze(TOKEN, MODEL, listOf(AnalysisImage(IMAGE, "image/png")))
 
   private fun enqueueStream(events: List<Sse.Event>) = server.enqueue(Sse.response(events))
 
@@ -96,6 +96,40 @@ class ResponsesAnalysisClientTest {
 
     val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8())
     Golden.assertMatches("analysis/responses-request.json", prettyJson.encodeToString(body) + "\n")
+  }
+
+  private suspend fun analyzeTwoSided() =
+    client().analyze(TOKEN, MODEL, listOf(AnalysisImage(IMAGE, "image/png"), AnalysisImage(BACK, "image/jpeg")))
+
+  @Test
+  fun `表と裏の 2 枚を 1 回の要求で表・裏の順に送る`() = runTest {
+    // ADR 0014
+    enqueueStream(Sse.responsesEvents(AnalysisFixture.JapaneseSingle.content))
+
+    assertEquals(AnalysisFixture.JapaneseSingle.result, analyzeTwoSided())
+
+    assertEquals(1, server.requestCount)
+    val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+    assertEquals(CardReading.instructions(2), body["instructions"]!!.jsonPrimitive.content)
+    val images = body["input"]!!.jsonArray.single().jsonObject["content"]!!.jsonArray.map { it.jsonObject }
+    assertEquals(listOf("input_image", "input_image"), images.map { it["type"]!!.jsonPrimitive.content })
+    assertEquals(
+      listOf(
+        "data:image/png;base64," + Base64.getEncoder().encodeToString(IMAGE),
+        "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(BACK),
+      ),
+      images.map { it["image_url"]!!.jsonPrimitive.content },
+    )
+  }
+
+  @Test
+  fun `両面の要求本文がゴールデンと一致する`() = runTest {
+    enqueueStream(Sse.responsesEvents("""{"cards":[]}"""))
+
+    analyzeTwoSided()
+
+    val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8())
+    Golden.assertMatches("analysis/responses-request-two-sided.json", prettyJson.encodeToString(body) + "\n")
   }
 
   @Test
@@ -294,6 +328,7 @@ class ResponsesAnalysisClientTest {
     const val TOKEN = "siwc-access-token-fixture"
     const val MODEL = "model-fixture"
     val IMAGE = byteArrayOf(1, 2, 3, 4)
+    val BACK = byteArrayOf(5, 6, 7, 8)
     val prettyJson = Json { prettyPrint = true }
   }
 }

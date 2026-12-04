@@ -91,6 +91,9 @@ class HomeViewModel(
   private var loading: Job? = null
   private var selecting: Job? = null
 
+  /** 前回の一覧で隠した、両面の名刺の裏の document URI（ADR 0014）。 */
+  private var hiddenBacks = emptySet<String>()
+
   /** フォルダを選び終えたら撮影へ進むか。 */
   private var captureAfterPick = false
 
@@ -190,6 +193,8 @@ class HomeViewModel(
       _capture.value =
         try {
           val saved = folders.saveCapture(pages, now())
+          // 撮ったばかりの裏も、一覧を求め直すまでの間に出さない。
+          hiddenBacks = hiddenBacks + saved.drop(1).map { it.uri }
           val front = saved.first()
           CaptureUiState.Saved(FolderImage(front.uri, front.displayName, front.lastModified, front.size))
         } catch (_: FolderNotWritableException) {
@@ -223,19 +228,23 @@ class HomeViewModel(
       FolderListing.NotSelected -> _folder.value = FolderUiState.NotSelected
       is FolderListing.Unavailable -> _folder.value = FolderUiState.Unavailable
       is FolderListing.Listed -> {
-        // 前回の進み具合を引き継ぎ、ハッシュを求め終えるまでバッジが消えないようにする。
+        // 前回の進み具合と両面の印を引き継ぎ、ハッシュを求め終えるまでバッジが消えないようにする。
+        // 前回隠した裏も、ハッシュを求め終えるまで隠したままにする。
         val previous = (_folder.value as? FolderUiState.Loaded)?.images.orEmpty().associateBy { it.uri }
         val listed =
-          listing.images.map { image ->
+          listing.images.filterNot { it.uri in hiddenBacks }.map { image ->
             val known = previous[image.uri]
             if (known != null && known.lastModified == image.lastModified && known.size == image.size) {
-              image.copy(progress = known.progress)
+              image.copy(progress = known.progress, isTwoSided = known.isTwoSided)
             } else {
               image
             }
           }
         _folder.value = FolderUiState.Loaded(listing.name, listed)
-        _folder.value = FolderUiState.Loaded(listing.name, folders.withProgress(listing.images))
+        val withProgress = folders.withProgress(listing.images)
+        val shown = withProgress.mapTo(HashSet()) { it.uri }
+        hiddenBacks = listing.images.map { it.uri }.filterNot { it in shown }.toSet()
+        _folder.value = FolderUiState.Loaded(listing.name, withProgress)
       }
     }
   }

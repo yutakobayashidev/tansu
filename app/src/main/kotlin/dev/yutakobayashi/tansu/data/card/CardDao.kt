@@ -75,4 +75,22 @@ internal interface CardDao {
       "GROUP BY source_image.content_hash ORDER BY MAX(card.rowid) DESC",
   )
   suspend fun sourceImagesWithCards(): List<SourceImageEntity>
+
+  /** 同じ表を撮り直した場合に備え、表ごとに最後に撮った組だけを残す。 */
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertTwoSided(entity: TwoSidedCardEntity)
+
+  /** 表か裏が [hashes] のいずれかである組。 */
+  @Query("SELECT * FROM two_sided_card WHERE front_image IN (:hashes) OR back_image IN (:hashes)")
+  suspend fun twoSided(hashes: List<String>): List<TwoSidedCardEntity>
+
+  @Query("SELECT back_image FROM two_sided_card WHERE front_image = :frontImage")
+  suspend fun backOf(frontImage: String): String?
+
+  /** [backImage] を裏に持つ組のうち、表が [frontImage] でなく、その表の名刺画像が残っているものの数。 */
+  @Query(
+    "SELECT COUNT(*) FROM two_sided_card JOIN source_image ON source_image.content_hash = two_sided_card.front_image " +
+      "WHERE two_sided_card.back_image = :backImage AND two_sided_card.front_image != :frontImage",
+  )
+  suspend fun otherFrontsWithBack(backImage: String, frontImage: String): Int
 }

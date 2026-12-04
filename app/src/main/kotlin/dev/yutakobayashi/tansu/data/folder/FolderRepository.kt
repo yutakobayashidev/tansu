@@ -7,8 +7,10 @@ import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.domain.Analysis
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
+import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import java.io.IOException
 import java.io.InputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineDispatcher
@@ -94,7 +96,9 @@ class FolderRepository(
   /**
    * 撮影した [pages] を、選んだフォルダに [CaptureFileNames] の名前で保存し、作った画像を順に返す。
    *
-   * 1 ページなら `-1.jpg` だけを作る。途中で失敗したら、作った画像を消してから例外を投げる。
+   * 1 ページなら `-1.jpg` だけを作り、組は記録しない（片面）。2 ページなら、書き込んだ内容のハッシュで
+   * 1 ページ目を表、2 ページ目を裏とする組を記録する（ADR 0014）。
+   * 途中で失敗したら、作った画像を消してから例外を投げる。
    * 書き込む権限が無ければ [FolderNotWritableException]、それ以外で書けなければ [IOException]。
    */
   suspend fun saveCapture(pages: List<CapturedPage>, takenAt: LocalDateTime): List<FolderDocument> =
@@ -103,12 +107,16 @@ class FolderRepository(
       val treeUri = store.read() ?: throw FolderNotWritableException()
       if (!access.hasWritePermission(treeUri)) throw FolderNotWritableException()
       val created = mutableListOf<FolderDocument>()
+      val hashes = mutableListOf<ContentHash>()
       try {
         CaptureFileNames.of(takenAt, pages.size).zip(pages).forEach { (name, page) ->
           val uri = access.createImage(treeUri, name)
           created += FolderDocument(uri, name, lastModified = null, size = null)
-          page.open().use { input -> access.openOutput(uri).use { output -> input.copyTo(output) } }
+          val digest = MessageDigest.getInstance("SHA-256")
+          DigestInputStream(page.open(), digest).use { input -> access.openOutput(uri).use { output -> input.copyTo(output) } }
+          hashes += ContentHash(digest.digest().toHex())
         }
+        if (hashes.size == 2 && hashes[0] != hashes[1]) cards.recordTwoSided(TwoSidedCard(hashes[0], hashes[1]))
       } catch (e: Exception) {
         created.forEach { access.delete(it.uri) }
         when (e) {
@@ -139,12 +147,23 @@ class FolderRepository(
   /**
    * [images] それぞれに進み具合を付けて返す。順序は保つ。
    *
+   * 両面の名刺（ADR 0014）の裏は返さない。裏だけを別に解析させないためで、表が無くなっていても隠す。
+   * 表は、裏もフォルダにあれば [FolderImage.isTwoSided] を付ける。
    * 内容を読めなかった画像は進み具合を `null` のまま返す。
    */
   suspend fun withProgress(images: List<FolderImage>): List<FolderImage> = withContext(ioDispatcher) {
     val hashByUri = mutex.withLock { contentHashes(images) }
-    val progress = cards.progress(hashByUri.values.toSet())
-    images.map { image -> image.copy(progress = hashByUri[image.uri]?.let(progress::getValue)) }
+    val present = hashByUri.values.toSet()
+    val pairs = cards.twoSided(present)
+    val backs = pairs.mapTo(HashSet()) { it.back }
+    val twoSidedFronts = pairs.filter { it.back in present }.mapTo(HashSet()) { it.front }
+    val progress = cards.progress(present)
+    images
+      .filterNot { image -> hashByUri[image.uri] in backs }
+      .map { image ->
+        val hash = hashByUri[image.uri]
+        image.copy(progress = hash?.let(progress::getValue), isTwoSided = hash != null && hash in twoSidedFronts)
+      }
   }
 
   /**
@@ -161,6 +180,26 @@ class FolderRepository(
    */
   suspend fun import(documentUri: String): Analysis =
     withContext(ioDispatcher) { access.open(documentUri) }.let { input -> cards.import(input) }
+
+  /**
+   * 両面の名刺の表 [front] について、フォルダにある裏を取り込む（ADR 0014）。解析の前に呼ぶ。
+   *
+   * 裏を取り込めたか、取り込み済みなら `true` を返す。片面の名刺か、裏がフォルダに無ければ取り込まずに
+   * `false` を返し、表だけを解析することになる。裏を読めなければ [IOException] か [SecurityException] を投げる。
+   */
+  suspend fun importBack(front: ContentHash): Boolean {
+    val back = cards.backOf(front) ?: return false
+    if (cards.sourceImage(back) != null) return true
+    val listing = list() as? FolderListing.Listed ?: return false
+    val uri =
+      withContext(ioDispatcher) { mutex.withLock { contentHashes(listing.images) } }
+        .entries
+        .firstOrNull { it.value == back }
+        ?.key ?: return false
+    val input = withContext(ioDispatcher) { access.open(uri) }
+    cards.importBack(front, input)
+    return true
+  }
 
   /** 覚えているハッシュを使い、無いか古い画像だけを読んでハッシュを求める。 */
   private suspend fun contentHashes(images: List<FolderImage>): Map<String, ContentHash> {
@@ -206,7 +245,9 @@ class FolderRepository(
         if (read < 0) break
         digest.update(buffer, 0, read)
       }
-      return digest.digest().joinToString("") { "%02x".format(it) }
+      return digest.digest().toHex()
     }
+
+    fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
   }
 }

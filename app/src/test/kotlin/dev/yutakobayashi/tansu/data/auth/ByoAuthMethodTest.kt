@@ -28,7 +28,7 @@ class ByoAuthMethodTest {
     credentials = api.credentials
     api.enqueue(AnalysisFixture.ThreePeople)
 
-    val result = method.analysisClient()!!.analyze(AnalysisImage(byteArrayOf(1), "image/png"))
+    val result = method.analysisClient()!!.analyze(listOf(AnalysisImage(byteArrayOf(1), "image/png")))
 
     assertEquals(AnalysisFixture.ThreePeople.result, result)
     val request = api.takeRequest()

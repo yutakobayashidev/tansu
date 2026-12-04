@@ -57,7 +57,12 @@ class AnalysisImage(val bytes: ByteArray, val mimeType: String)
  * 高々 1 回だけ送り、自動リトライはしない。
  */
 fun interface AnalysisClient {
-  suspend fun analyze(image: AnalysisImage): AnalysisClientResult
+  /**
+   * [images] を 1 回の要求で解析する。
+   *
+   * [images] は名刺画像 1 枚か、両面の名刺の表と裏の 2 枚をこの順に並べたもの（ADR 0014）。
+   */
+  suspend fun analyze(images: List<AnalysisImage>): AnalysisClientResult
 }
 
 /** 現在の設定から解析クライアントを返す。設定が未完了なら `null` を返す。 */

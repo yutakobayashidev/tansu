@@ -189,8 +189,9 @@ class HomeViewModelTest {
       listOf("tansu-20261204-093005-1.jpg", "tansu-20261204-093005-2.jpg"),
       access.documents.map { it.document.displayName },
     )
-    val loaded = awaitFolder { it is FolderUiState.Loaded && it.images.size == 2 } as FolderUiState.Loaded
-    assertEquals(saved.image.uri, loaded.images.first { it.displayName.endsWith("-1.jpg") }.uri)
+    // ADR 0014: 一覧には表だけを「両面」として出し、裏は出さない。
+    val loaded = awaitFolder { it is FolderUiState.Loaded && it.images.any { image -> image.isTwoSided } } as FolderUiState.Loaded
+    assertEquals(listOf(saved.image.uri), loaded.images.map { it.uri })
   }
 
   @Test

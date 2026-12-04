@@ -372,7 +372,8 @@ private fun FolderImageTile(image: FolderImage, onClick: () -> Unit, loadThumbna
       value = loadThumbnail(image, sizePx)
     }
   val badge = image.progress?.let { progressLabel(it) }
-  val description = listOfNotNull(image.displayName, badge).joinToString("、")
+  val twoSided = if (image.isTwoSided) stringResource(R.string.home_two_sided) else null
+  val description = listOfNotNull(image.displayName, badge, twoSided).joinToString("、")
   Column(
     // 画像を開くとレビュー画面へ進む。解析は開いた先で利用者が明示的に始める（AC2）。
     modifier =
@@ -392,6 +393,8 @@ private fun FolderImageTile(image: FolderImage, onClick: () -> Unit, loadThumbna
         Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
       }
       image.progress?.let { ProgressBadge(it, Modifier.align(Alignment.TopStart).padding(4.dp)) }
+      // 裏は一覧に出さず、表に印を付ける（ADR 0014）。
+      if (twoSided != null) TwoSidedBadge(twoSided, Modifier.align(Alignment.TopEnd).padding(4.dp))
     }
     Text(
       image.displayName,
@@ -426,6 +429,18 @@ private fun ProgressBadge(progress: ImageProgress, modifier: Modifier = Modifier
 }
 
 @Composable
+private fun TwoSidedBadge(label: String, modifier: Modifier = Modifier) {
+  Surface(
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    shape = RoundedCornerShape(4.dp),
+    modifier = modifier.testTag(HomeTestTags.TWO_SIDED_BADGE),
+  ) {
+    Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+  }
+}
+
+@Composable
 private fun progressLabel(progress: ImageProgress): String =
   stringResource(
     when (progress) {
@@ -451,12 +466,14 @@ object HomeTestTags {
   const val CAPTURE_WRITE_NOT_PERMITTED = "home_capture_write_not_permitted"
   const val CAPTURE_REPICK = "home_capture_repick"
   const val CAPTURE_FAILED = "home_capture_failed"
+  const val TWO_SIDED_BADGE = "home_two_sided_badge"
 
   fun progressBadge(progress: ImageProgress) = "home_progress_badge_${progress.name}"
 }
 
 private val PREVIEW_IMAGES =
   listOf(
+    FolderImage("e", "tansu-20261204-120000-1.jpg", 4, 1, ImageProgress.Unprocessed, isTwoSided = true),
     FolderImage("c", "card-c.jpg", 3, 1, ImageProgress.AwaitingReview),
     FolderImage("b", "card-b.jpg", 2, 1, ImageProgress.Completed),
     FolderImage("a", "card-a.jpg", 1, 1, ImageProgress.Unprocessed),

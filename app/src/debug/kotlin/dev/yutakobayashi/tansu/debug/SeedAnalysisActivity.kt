@@ -9,6 +9,7 @@ import dev.yutakobayashi.tansu.appContainer
 import dev.yutakobayashi.tansu.data.folder.FolderListing
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
+import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import kotlinx.coroutines.launch
 
 /**
@@ -22,26 +23,45 @@ import kotlinx.coroutines.launch
  * ```
  *
  * `state` は `awaiting`（確認待ち）か `completed`（完了）。候補と名刺の中身は架空の固定値。
+ *
+ * `back` を付けると、`name` を表、`back` を裏とする両面の名刺の組を記録する（ADR 0014）。スキャナを使えない
+ * エミュレータで、撮影して保存した後の状態を作るためのもので、`state` を省けば組の記録だけをする。
+ *
+ * ```
+ * adb shell am start -W -a android.intent.action.VIEW \
+ *   -d 'tansu-debug://seed?name=front.jpg&back=back.jpg'
+ * ```
  */
 class SeedAnalysisActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     val name = intent.data?.getQueryParameter("name")
     val state = intent.data?.getQueryParameter("state")
+    val back = intent.data?.getQueryParameter("back")
     lifecycleScope.launch {
-      val result = runCatching { seed(requireNotNull(name) { "name is required" }, state) }
+      val result = runCatching { seed(requireNotNull(name) { "name is required" }, state, back) }
       result.exceptionOrNull()?.let { Log.e(TAG, "Failed to seed $name as $state", it) }
       setResult(if (result.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED)
       finish()
     }
   }
 
-  private suspend fun seed(name: String, state: String?) {
+  private suspend fun seed(name: String, state: String?, back: String?) {
     val container = appContainer
     val listing = container.folderRepository.list()
     check(listing is FolderListing.Listed) { "Folder is not readable: $listing" }
-    val image = listing.images.firstOrNull { it.displayName == name } ?: error("$name is not in the folder")
+    fun find(displayName: String) =
+      listing.images.firstOrNull { it.displayName == displayName } ?: error("$displayName is not in the folder")
+    val image = find(name)
     val cards = container.cardRepository
+    if (back != null) {
+      val folders = container.folderRepository
+      val front = checkNotNull(folders.contentHash(image.uri)) { "$name is not readable" }
+      val backHash = checkNotNull(folders.contentHash(find(back).uri)) { "$back is not readable" }
+      cards.recordTwoSided(TwoSidedCard(front, backHash))
+      Log.i(TAG, "Recorded $name and $back as a two-sided card")
+      if (state == null) return
+    }
     val hash = container.folderAccess.open(image.uri).use { cards.import(it) }.sourceImage
     cards.startAnalysis(hash)
     val candidate = Candidate.fromRaw(hash, SAMPLE_FN)

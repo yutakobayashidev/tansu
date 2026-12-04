@@ -13,7 +13,7 @@ import org.junit.rules.ExternalResource
  * ```
  * @get:Rule val api = MockAnalysisServer()
  * api.enqueue(AnalysisFixture.ThreePeople)
- * client.analyze(api.credentials, image)
+ * client.analyze(api.credentials, listOf(image))
  * assertEquals(1, api.requestCount)
  * ```
  */

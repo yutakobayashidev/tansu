@@ -14,21 +14,23 @@ import kotlinx.serialization.json.putJsonObject
 internal object ChatCompletionsProtocol {
   private val responseJson = Json { ignoreUnknownKeys = true }
 
-  fun requestBody(model: String, image: AnalysisImage): String {
-    val dataUrl = CardReading.dataUrl(image)
-    return buildJsonObject {
+  /** [images] は 1 枚か、表と裏の 2 枚（ADR 0014）。1 つの user メッセージに順に並べる。 */
+  fun requestBody(model: String, images: List<AnalysisImage>): String =
+    buildJsonObject {
         put("model", model)
         putJsonArray("messages") {
           addJsonObject {
             put("role", "system")
-            put("content", CardReading.INSTRUCTIONS)
+            put("content", CardReading.instructions(images.size))
           }
           addJsonObject {
             put("role", "user")
             putJsonArray("content") {
-              addJsonObject {
-                put("type", "image_url")
-                putJsonObject("image_url") { put("url", dataUrl) }
+              for (image in images) {
+                addJsonObject {
+                  put("type", "image_url")
+                  putJsonObject("image_url") { put("url", CardReading.dataUrl(image)) }
+                }
               }
             }
           }
@@ -43,7 +45,6 @@ internal object ChatCompletionsProtocol {
         }
       }
       .toString()
-  }
 
   /**
    * 応答本文から名刺の一覧を取り出す。期待した形でなければ `null` を返す。

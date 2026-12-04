@@ -18,17 +18,17 @@ class FakeAnalysisClientTest {
   fun returnsQueuedResultsInOrderAndRecordsCalls() = runTest {
     val client = FakeAnalysisClient().enqueue(AnalysisFailure.Authentication).enqueue(AnalysisFixture.ThreePeople)
 
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Authentication), client.analyze(image))
-    assertEquals(AnalysisFixture.ThreePeople.result, client.analyze(image))
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Authentication), client.analyze(listOf(image)))
+    assertEquals(AnalysisFixture.ThreePeople.result, client.analyze(listOf(image)))
     assertEquals(2, client.callCount)
-    assertEquals(FakeAnalysisClient.Call(image), client.calls.first())
+    assertEquals(FakeAnalysisClient.Call(listOf(image)), client.calls.first())
   }
 
   @Test
   fun unexpectedCallFailsTheTestButIsCounted() = runTest {
     val client = FakeAnalysisClient()
 
-    assertThrows(AssertionError::class.java) { kotlinx.coroutines.runBlocking { client.analyze(image) } }
+    assertThrows(AssertionError::class.java) { kotlinx.coroutines.runBlocking { client.analyze(listOf(image)) } }
     assertEquals(1, client.callCount)
   }
 
@@ -38,7 +38,7 @@ class FakeAnalysisClientTest {
     val started = CompletableDeferred<Unit>()
     val client = FakeAnalysisClient().enqueuePending(result, started)
 
-    val call = async { client.analyze(image) }
+    val call = async { client.analyze(listOf(image)) }
     started.await()
     assertFalse(call.isCompleted)
 

@@ -74,6 +74,8 @@
     <string name="detail_delete_failed">名刺を削除できませんでした</string>
     <string name="detail_view_full">画像を全画面で表示</string>
     <string name="detail_close_full">全画面表示を閉じる</string>
+    <string name="detail_front">表</string>
+    <string name="detail_back">裏</string>
     <string name="detail_cards">この画像から保存した名刺（%1$d 件）</string>
     <string name="detail_missing">この画像から保存した名刺はありません。</string>
     <string name="detail_delete">削除</string>
@@ -103,6 +105,7 @@
     <string name="progress_unprocessed">未処理</string>
     <string name="progress_awaiting_review">確認待ち</string>
     <string name="progress_completed">完了</string>
+    <string name="home_two_sided">両面</string>
 
     <string name="settings_required_title">接続先の設定が必要です</string>
     <string name="settings_required_body">解析には、OpenAI 互換 API の base URL・モデル名・API キーが必要です。設定を保存すると解析できるようになります。</string>

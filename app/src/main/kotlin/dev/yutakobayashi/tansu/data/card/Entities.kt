@@ -45,6 +45,19 @@ internal enum class StoredAnalysisStatus {
   FAILED,
 }
 
+/**
+ * スキャナで 2 ページ撮った、両面の名刺の表と裏の組（ADR 0014）。どちらも内容ハッシュで、主キーは表。
+ *
+ * 撮影して保存した時点で記録するので、取り込む前の画像も載る。名刺画像を参照しないのは
+ * [dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity] と同じ理由で、名刺画像を消しても組は残る。
+ * フォルダに表と裏が残っている限り、一覧で裏を隠し、解析で 2 枚を送り続けるためである。
+ */
+@Entity(tableName = "two_sided_card", indices = [Index("back_image")])
+internal data class TwoSidedCardEntity(
+  @PrimaryKey @ColumnInfo(name = "front_image") val frontImage: String,
+  @ColumnInfo(name = "back_image") val backImage: String,
+)
+
 /** 確認待ちの候補。解析が返した順序を [position] で保つ。 */
 @Entity(
   tableName = "candidate",

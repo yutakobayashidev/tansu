@@ -32,13 +32,16 @@ sealed interface AnalysisRunResult {
 }
 
 /**
- * 名刺画像 1 枚を解析し、結果を [CardRepository] に記録する。
+ * 名刺画像 1 枚、または両面の名刺の表と裏の 2 枚を解析し、結果を [CardRepository] に記録する。
  *
  * 解析クライアントは、設定済みの認証方式から [clientProvider] 経由で受け取る。資格情報の型やプロトコルは
  * 参照しない（ADR 0007）。1 回の [run] で HTTP リクエストを高々 1 回だけ送る。自動リトライはしない。
  * 再試行は、利用者の操作で `失敗` の解析に対してもう一度 [run] を呼ぶことで行う。
  *
- * 送信の前に、送る画像の QR コードを [qrCodeScanner] で端末内で読み、読み取り結果に重ねる（ADR 0013）。
+ * 表に組になった裏があり、その裏を取り込み済みなら、表と裏をこの順に 1 回の要求で送る（ADR 0014）。
+ * 解析・候補・名刺は表の名刺画像に結び付ける。
+ *
+ * 送信の前に、送る画像それぞれの QR コードを [qrCodeScanner] で端末内で読み、読み取り結果に重ねる（ADR 0013）。
  * QR を読めなくても解析は続ける。
  */
 class AnalysisRunner(
@@ -52,15 +55,19 @@ class AnalysisRunner(
   suspend fun run(sourceImage: ContentHash): AnalysisRunResult {
     val client = clientProvider.analysisClient() ?: return AnalysisRunResult.NotConfigured
     val image = checkNotNull(repository.sourceImage(sourceImage)) { "Source image $sourceImage is missing" }
+    val sides = listOfNotNull(image, repository.backImage(sourceImage))
     repository.startAnalysis(sourceImage)
     var qrCodes = emptyList<QrCode>()
     val result =
       try {
-        val prepared = withContext(ioDispatcher) { prepare(repository.file(image).readBytesOrNull()) }
-        prepared?.let {
-          qrCodes = scanQrCodes(it)
-          client.analyze(it)
-        } ?: AnalysisClientResult.Failed(AnalysisFailure.UnreadableImage)
+        val prepared = withContext(ioDispatcher) { sides.map { prepare(repository.file(it).readBytesOrNull()) } }
+        if (prepared.any { it == null }) {
+          AnalysisClientResult.Failed(AnalysisFailure.UnreadableImage)
+        } else {
+          val images = prepared.filterNotNull()
+          qrCodes = images.flatMap { scanQrCodes(it) }
+          client.analyze(images)
+        }
       } catch (e: Throwable) {
         // 中断や想定外の例外で `解析中` のまま残さない。
         withContext(NonCancellable) { repository.recordFailure(sourceImage) }
