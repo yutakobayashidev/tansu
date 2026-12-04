@@ -584,6 +584,77 @@ class CardRepositoryTest {
     assertEquals(AnalysisStatus.NotAnalyzed, repository.analysis(back)!!.status)
   }
 
+  @Test
+  fun mergingAReviewedCardIntoASavedCardKeepsItsUidAndBothImages() = runTest {
+    // ADR 0019: 新しい名刺画像の候補を保存済みの名刺にまとめると、保存済みの UID が残り、画像は両方残る。
+    val (old, saved) = saveCards(IMAGE, "山田 太郎")
+    val new = repository.import(ByteArrayInputStream(OTHER_IMAGE)).sourceImage
+    repository.startAnalysis(new)
+    repository.recordReadResult(new, listOf(candidate(new, "山田 太郎")))
+    val merged = Card.of(saved[0].uid, saved[0].fn, CardDetails.fromRaw(org = "株式会社新天地"))
+
+    repository.completeReview(new, emptyList(), merges = listOf(merged))
+
+    assertEquals(listOf(merged), repository.savedCards().map { it.card })
+    assertEquals(listOf(merged), repository.cards(old))
+    assertEquals(listOf(new), repository.mergedImages(saved[0].uid).map { it.contentHash })
+    assertTrue(repository.file(repository.sourceImage(new)!!).exists())
+  }
+
+  @Test
+  fun mergingTwoSavedCardsDeletesTheAbsorbedCardAndKeepsItsImage() = runTest {
+    val (first, kept) = saveCards(IMAGE, "山田 太郎")
+    val (second, absorbed) = saveCards(OTHER_IMAGE, "山田 太郎")
+    val merged = Card.of(kept[0].uid, kept[0].fn, CardDetails.fromRaw(email = listOf("taro@example.com")))
+
+    repository.mergeCards(merged, absorbed[0].uid)
+
+    assertEquals(listOf(merged), repository.savedCards().map { it.card })
+    assertTrue(repository.cards(second).isEmpty())
+    assertEquals(listOf(second), repository.mergedImages(kept[0].uid).map { it.contentHash })
+    assertTrue(repository.file(repository.sourceImage(second)!!).exists())
+    assertTrue(repository.file(repository.sourceImage(first)!!).exists())
+  }
+
+  @Test
+  fun deletingAMergedCardDeletesTheImagesMergedIntoIt() = runTest {
+    val (first, kept) = saveCards(IMAGE, "山田 太郎")
+    val (second, absorbed) = saveCards(OTHER_IMAGE, "山田 太郎")
+    repository.mergeCards(kept[0], absorbed[0].uid)
+    val files = listOf(first, second).map { repository.file(repository.sourceImage(it)!!) }
+
+    repository.deleteCard(first, kept[0].uid)
+
+    assertNull(repository.sourceImage(first))
+    assertNull(repository.sourceImage(second))
+    assertTrue(files.none { it.exists() })
+  }
+
+  @Test
+  fun purgingAMergedImageUnlinksItAndKeepsTheCard() = runTest {
+    val (_, kept) = saveCards(IMAGE, "山田 太郎")
+    val (second, absorbed) = saveCards(OTHER_IMAGE, "山田 太郎")
+    repository.mergeCards(kept[0], absorbed[0].uid)
+
+    repository.purge(second)
+
+    assertEquals(listOf(kept[0]), repository.savedCards().map { it.card })
+    assertTrue(repository.mergedImages(kept[0].uid).isEmpty())
+    assertNull(repository.sourceImage(second))
+  }
+
+  @Test
+  fun keptSeparatePairsSurviveARestart() = runTest {
+    val (_, a) = saveCards(IMAGE, "山田 太郎")
+    val (_, b) = saveCards(OTHER_IMAGE, "山田 太郎")
+
+    repository.keepSeparate(b[0].uid, a[0].uid)
+    repository.keepSeparate(a[0].uid, b[0].uid)
+    restartProcess()
+
+    assertEquals(setOf(setOf(a[0].uid, b[0].uid)), repository.keptSeparate())
+  }
+
   /** [IMAGE] を表、[OTHER_IMAGE] を裏とする両面の名刺を取り込み、[names] の候補をすべて確定して保存する。 */
   private suspend fun saveTwoSidedCards(vararg names: String): Pair<ContentHash, List<Card>> {
     repository.recordTwoSided(TwoSidedCard(ContentHash(sha256(IMAGE)), ContentHash(sha256(OTHER_IMAGE))))
