@@ -48,6 +48,13 @@ fun MainNavigation() {
             displayName = key.displayName,
             onBack = { pop(key) },
             onOpenSettings = { push(key, Settings) },
+            // 保存したあとは、この画面を次の確認待ちの画像に置き換える。戻るとフォルダの一覧に戻る。
+            onOpenNext = { image ->
+              if (backStack.lastOrNull() == key) {
+                backStack.removeLastOrNull()
+                backStack.add(Review(image.uri, image.displayName))
+              }
+            },
             // レビュー画面を画像詳細に置き換え、戻るとフォルダの一覧に戻るようにする。
             onOpenDetail = { hash ->
               if (backStack.lastOrNull() == key) {
