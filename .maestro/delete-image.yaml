@@ -1,0 +1,46 @@
+# yamllint disable rule:document-start
+# ADR 0016: 「写真ごと削除」で、フォルダの画像と、その画像から保存した名刺をまとめて消す。
+#
+# debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
+#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/delete-image.yaml
+# 流したあと、フォルダから card-a.jpg と card-b.jpg が消えていることを確かめる。
+#   adb -s emulator-5554 shell ls /sdcard/Pictures/tansu-e2e
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn: フォルダを選ぶ
+- tapOn: Pictures
+- tapOn: tansu-e2e
+- tapOn: USE THIS FOLDER
+- tapOn: ALLOW
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+# card-b に名刺を 1 件保存する（debug ビルド専用の deep link）。
+- openLink: tansu-debug://seed?name=card-b.jpg&state=completed
+- extendedWaitUntil:
+    visible: "card-b.jpg、完了"
+    timeout: 10000
+# 未処理の画像を、解析画面から消す。確認を挟む。
+- tapOn: "card-a.jpg、未処理"
+- tapOn: 写真ごと削除
+- assertVisible: この写真を完全に削除しますか？
+- tapOn: 完全に削除する
+- extendedWaitUntil:
+    visible: "card-b.jpg、完了"
+    timeout: 10000
+- assertNotVisible: "card-a.jpg.*"
+# 保存済みの画像を、画像詳細から消す。保存した名刺も消える。
+- tapOn: "card-b.jpg、完了"
+- extendedWaitUntil:
+    visible: "この画像から保存した名刺（1 件）"
+    timeout: 10000
+- tapOn: 写真ごと削除
+- tapOn: 完全に削除する
+- extendedWaitUntil:
+    visible: "card-c.jpg、未処理"
+    timeout: 10000
+- assertNotVisible: "card-b.jpg.*"
+- tapOn: 保存済み
+- assertNotVisible: "card-b.jpg.*"

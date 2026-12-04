@@ -101,6 +101,17 @@ Maestro flows:
      .maestro/image-detail-original-removed.yaml
    ```
 
+   The delete flow (ADR 0016) uses the same setup. It deletes an unprocessed
+   image from the review screen and a saved image from the image detail with
+   「写真ごと削除」, and checks that both leave the grid and the saved list.
+   Afterwards only `card-c.jpg` remains in the folder:
+
+   ```bash
+   .maestro/setup-folder-grid.sh emulator-5554
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/delete-image.yaml
+   adb -s emulator-5554 shell ls /sdcard/Pictures/tansu-e2e
+   ```
+
    The alternate name flow (ADR 0008) uses the same setup. It checks that a
    candidate without an alternate-script name has no 「別表記」 row, then
    analyzes `card-a.jpg` with a fake card whose name is printed in kanji and
