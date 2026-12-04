@@ -21,7 +21,8 @@ internal object WebLinks {
   private val SUFFIX = Regex("""^([^/?#\s:@]+)(:\d{1,5})?([/?#][^\s]*)?$""")
   private val LABEL = Regex("""^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$""")
   private val TLD = Regex("""^\p{L}{2,63}$""")
-  private const val ALLOWED = "-._~!$&'()*+,;=:@/?#%[]"
+  // `[` と `]` は IP リテラル専用で、パス・クエリ・フラグメントには書けない（RFC 3986 3.2.2・3.3・3.4）。
+  private const val ALLOWED = "-._~!$&'()*+,;=:@/?#%"
 
   /**
    * ウェブサイトの欄の値を URI にする。URL と言えなければ `null`。
@@ -56,7 +57,7 @@ internal object WebLinks {
     if ('@' in authority) return null
     val host = authority.substringBefore(':')
     val port = authority.substringAfter(':', "").let { if (it.isEmpty()) "" else ":$it" }
-    if (port.isNotEmpty() && port.drop(1).let { it.isEmpty() || !it.all(Char::isDigit) || it.toInt() > 65535 }) {
+    if (port.isNotEmpty() && port.drop(1).let { it.isEmpty() || !it.all(Char::isDigit) || (it.toIntOrNull() ?: Int.MAX_VALUE) > 65535 }) {
       return null
     }
     val labels = host.trimEnd('.').split('.')

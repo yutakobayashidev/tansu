@@ -97,10 +97,13 @@ internal object VCardWriter {
     }
   }
 
-  /** パラメータ値。`;`・`:`・`,` を含むなら引用符で囲む。引用符と改行は値に入れられないので置き換える（RFC 6350 5）。 */
+  /**
+   * パラメータ値。`;`・`:`・`,` を含むなら引用符で囲む（RFC 6350 5）。
+   * 値に書けない `^`・`"`・改行は、`^^`・`^'`・`^n` に符号化する（RFC 6868 3）。
+   */
   private fun param(value: String): String {
-    val cleaned = value.replace("\"", "'").replace(LINE_BREAK, " ")
-    return if (cleaned.any { it == ';' || it == ':' || it == ',' }) "\"$cleaned\"" else cleaned
+    val encoded = value.replace("^", "^^").replace("\"", "^'").replace(LINE_BREAK, "^n")
+    return if (encoded.any { it == ';' || it == ':' || it == ',' }) "\"$encoded\"" else encoded
   }
 
   /** テキスト値。`\`・`,`・`;`・改行をエスケープする（RFC 6350 3.4）。 */

@@ -61,7 +61,10 @@ class QrOverlayTest {
     val result = overlay(candidates, qr)
 
     assertEquals(2, result.size)
-    assertEquals(value("Hanako Kensho"), result[1].fn)
+    // 別表記の側に一致した QR の氏名で、主表記の `FN` を上書きしない。
+    assertEquals(value("検証 花子"), result[1].fn)
+    assertEquals(value("Hanako Kensho"), result[1].details.fnAlt)
+    assertFalse(result[1].isFromQr(CardField.Fn, value("Hanako Kensho")))
     assertEquals(listOf(value("hanako@example.com")), result[1].details.email)
   }
 
