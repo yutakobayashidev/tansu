@@ -3,7 +3,9 @@ package dev.yutakobayashi.tansu
 import android.app.Application
 import android.content.Context
 import dev.yutakobayashi.tansu.data.analysis.AnalysisClientProvider
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
+import dev.yutakobayashi.tansu.data.analysis.SequentialAnalysisQueue
 import dev.yutakobayashi.tansu.data.auth.AuthMethodSelection
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.auth.SharedPreferencesAuthMethodSelectionStore
@@ -132,6 +134,9 @@ class AppContainer(context: Context) {
       ioDispatcher = Dispatchers.IO,
     )
   }
+
+  /** 連続撮影で、撮った名刺を画面とは別に解析する（ADR 0015）。 */
+  val analysisQueue: AnalysisQueue by lazy { SequentialAnalysisQueue(folderRepository, analysisRunner, appScope) }
 
   private companion object {
     const val SOURCE_IMAGE_DIRECTORY = "source-images"

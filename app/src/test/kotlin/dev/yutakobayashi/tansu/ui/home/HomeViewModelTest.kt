@@ -1,8 +1,9 @@
 package dev.yutakobayashi.tansu.ui.home
 
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.viewModelScope
+import androidx.test.core.app.ApplicationProvider
+import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.capture.FakeDocumentScanner
 import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
@@ -19,15 +20,15 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -195,6 +196,30 @@ class HomeViewModelTest {
   }
 
   @Test
+  fun scanningWithAnalysisReadyQueuesTheFrontAndScansAgain() = runBlocking {
+    // ADR 0015: 解析できるなら、撮った表を解析の列に入れ、完了を待たずに次の名刺を撮る。
+    val queue = RecordingAnalysisQueue()
+    replaceViewModel(FakeDocumentScanner(), isAnalysisReady = true, queue = queue)
+    selectWritableFolder()
+
+    viewModel.onScanned(listOf(fakePage(FRONT), fakePage(BACK)))
+
+    assertEquals(CaptureUiState.Scan, awaitCapture { it != CaptureUiState.Saving })
+    val front = access.documents.first { it.document.displayName == "tansu-20261204-093005-1.jpg" }.document
+    assertEquals(listOf(front.uri), queue.enqueued)
+    // 列にある間は、一覧で「解析中」と分かる。
+    val loaded =
+      awaitFolder { it is FolderUiState.Loaded && it.images.any { image -> image.progress == ImageProgress.Analyzing } }
+        as FolderUiState.Loaded
+    assertEquals(listOf(front.uri), loaded.images.map { it.uri })
+
+    // 列が進んだら、一覧を求め直して「解析中」を外す。
+    queue.pending.value = emptySet()
+    awaitFolder { it is FolderUiState.Loaded && it.images.single().progress == ImageProgress.Unprocessed }
+    Unit
+  }
+
+  @Test
   fun closingScannerWithoutPagesSavesNothing() = runBlocking {
     selectWritableFolder()
 
@@ -224,12 +249,30 @@ class HomeViewModelTest {
     viewModel.onCaptureLaunched()
   }
 
-  private fun newViewModel(scanner: FakeDocumentScanner) =
-    HomeViewModel(MutableStateFlow(false), folders, scanner, now = { TAKEN_AT })
+  private fun newViewModel(
+    scanner: FakeDocumentScanner,
+    isAnalysisReady: Boolean = false,
+    queue: AnalysisQueue = AnalysisQueue.None,
+  ) = HomeViewModel(MutableStateFlow(isAnalysisReady), folders, scanner, queue, now = { TAKEN_AT })
 
-  private fun replaceViewModel(scanner: FakeDocumentScanner) {
+  private fun replaceViewModel(
+    scanner: FakeDocumentScanner,
+    isAnalysisReady: Boolean = false,
+    queue: AnalysisQueue = AnalysisQueue.None,
+  ) {
     runBlocking { viewModel.viewModelScope.coroutineContext.job.cancelAndJoin() }
-    viewModel = newViewModel(scanner)
+    viewModel = newViewModel(scanner, isAnalysisReady, queue)
+  }
+
+  /** 列に入れた画像を記録し、解析はしない。[pending] を変えて、列が進んだことにする。 */
+  private class RecordingAnalysisQueue : AnalysisQueue {
+    val enqueued = mutableListOf<String>()
+    override val pending = MutableStateFlow(emptySet<String>())
+
+    override fun enqueue(documentUri: String) {
+      enqueued += documentUri
+      pending.value = pending.value + documentUri
+    }
   }
 
   private suspend fun awaitCapture(predicate: (CaptureUiState) -> Boolean): CaptureUiState =

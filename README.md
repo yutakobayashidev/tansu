@@ -8,6 +8,9 @@ sheet. On devices with Google Play services, **撮影** on the home screen scans
 a card (front, and optionally back) with the ML Kit document scanner and saves
 it to the folder, which needs write access to the folder
 ([ADR 0014](docs/adr/0014-capture-with-document-scanner-and-two-sided-cards.md)).
+When analysis is set up, each captured card is analyzed in the background while
+the scanner reopens for the next card; review the results later from the folder
+([ADR 0015](docs/adr/0015-continuous-capture-with-background-analysis.md)).
 Analysis uses one of two auth methods:
 
 - **API key (BYO)**: any OpenAI-compatible API, via Chat Completions. Always
