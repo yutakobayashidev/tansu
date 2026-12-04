@@ -260,8 +260,23 @@ private fun Loaded(
         onDelete = { confirming = card.uid.toString() },
       )
     }
+    // 同じ人の名刺をまとめたとき（ADR 0019）の、もう一方の名刺の写真。昔の名刺を見返せる。
+    if (state.mergedFiles.isNotEmpty()) {
+      Text(stringResource(R.string.detail_merged_images), style = MaterialTheme.typography.titleMedium)
+      state.mergedFiles.forEachIndexed { index, file ->
+        CopiedImage(
+          file,
+          loadImage,
+          maxHeight = IMAGE_MAX_HEIGHT,
+          modifier =
+            Modifier.clip(RoundedCornerShape(8.dp))
+              .clickable(onClickLabel = stringResource(R.string.detail_view_full)) { fullScreenSide = sides.size + index }
+              .testTag(ImageDetailTestTags.mergedImage(index)),
+        )
+      }
+    }
   }
-  fullScreenSide?.let(sides::getOrNull)?.let { file ->
+  fullScreenSide?.let((sides + state.mergedFiles)::getOrNull)?.let { file ->
     FullScreenImage(file, loadImage, onDismiss = { fullScreenSide = null })
   }
   val target = state.cards.firstOrNull { it.uid.toString() == confirming }
@@ -389,6 +404,8 @@ private val IMAGE_MAX_HEIGHT = 240.dp
 private val FULL_SCREEN_MAX_HEIGHT = 2000.dp
 
 object ImageDetailTestTags {
+  fun mergedImage(index: Int) = "detail_merged_image_$index"
+
   const val BACK = "detail_back"
   const val SHARE = "detail_share"
   const val IMAGE = "detail_image"

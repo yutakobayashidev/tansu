@@ -1,0 +1,45 @@
+package dev.yutakobayashi.tansu.data.card
+
+import android.telephony.PhoneNumberUtils
+import dev.yutakobayashi.tansu.domain.Candidate
+import dev.yutakobayashi.tansu.domain.ConfirmationResult
+import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.DuplicateDetector
+import dev.yutakobayashi.tansu.domain.DuplicateMatch
+import dev.yutakobayashi.tansu.domain.DuplicatePair
+import dev.yutakobayashi.tansu.domain.Uid
+
+/**
+ * 保存済みの名刺から、同じ人かもしれない名刺を探す（ADR 0019）。
+ *
+ * 判定そのものは [DuplicateDetector] が行い、このクラスは保存済みの名刺と「別人」の組を読んで渡す。
+ */
+class DuplicateFinder(private val cards: CardRepository) {
+  private val detector = DuplicateDetector(::phoneKey)
+
+  /**
+   * 名刺画像 [sourceImage] の候補 [candidates] それぞれについて、いちばん強い一致。キーは候補の位置。
+   *
+   * 同じ名刺画像から保存済みの名刺は比べない。解析し直した結果は、それらを置き換えるため。
+   */
+  suspend fun matches(sourceImage: ContentHash, candidates: List<Candidate>): Map<Int, DuplicateMatch> {
+    val saved = cards.savedCards().filter { it.sourceImage != sourceImage }.map { it.card }
+    if (saved.isEmpty()) return emptyMap()
+    val keptSeparate = cards.keptSeparate()
+    return buildMap {
+      candidates.forEachIndexed { index, candidate ->
+        val card = (candidate.confirm(Uid.random()) as? ConfirmationResult.Confirmed)?.card ?: return@forEachIndexed
+        detector.find(card, saved, keptSeparate).firstOrNull()?.let { put(index, it) }
+      }
+    }
+  }
+
+  /** 保存済みの名刺どうしで、同じ人かもしれない組。強い順。 */
+  suspend fun pairs(): List<DuplicatePair> = detector.pairs(cards.savedCards().map { it.card }, cards.keptSeparate())
+
+  companion object {
+    /** 携帯番号の比較用のキー。日本の番号として E.164 にそろえ、できなければ数字だけにする。 */
+    fun phoneKey(number: String): String? =
+      PhoneNumberUtils.formatNumberToE164(number, "JP") ?: number.filter(Char::isDigit).takeIf { it.length >= 7 }
+  }
+}

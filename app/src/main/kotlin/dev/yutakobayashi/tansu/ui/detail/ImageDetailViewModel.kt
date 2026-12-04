@@ -55,6 +55,8 @@ sealed interface ImageDetailUiState {
      * 起きる。撮り直さずに、解析し直せるようにする。
      */
     val hasUnanalyzedBack: Boolean = false,
+    /** この画像の名刺にまとめた、ほかの名刺の写真（ADR 0019）。両面なら表、裏の順。 */
+    val mergedFiles: List<File> = emptyList(),
   ) : ImageDetailUiState {
     /** 操作を受け付けない状態か。 */
     val isBusy: Boolean get() = isDeleting || isAnalyzing
@@ -244,6 +246,12 @@ class ImageDetailViewModel(
       isAnalyzing = cards.analysis(sourceImage)?.status == AnalysisStatus.Analyzing,
       // 組は記録したが、裏をまだ取り込んでいない。裏は、表と一緒に解析するときに取り込む。
       hasUnanalyzedBack = back == null && cards.backOf(sourceImage) != null,
+      mergedFiles =
+        saved
+          .flatMap { cards.mergedImages(it.uid) }
+          .distinct()
+          .flatMap { merged -> listOfNotNull(merged, cards.backImage(merged.contentHash)) }
+          .map(cards::file),
     )
   }
 

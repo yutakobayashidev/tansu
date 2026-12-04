@@ -8,14 +8,21 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.capture.CapturedPage
 import dev.yutakobayashi.tansu.data.card.CardRepository
+import dev.yutakobayashi.tansu.data.card.DuplicateFinder
 import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.data.folder.ImageDeletion
+import dev.yutakobayashi.tansu.domain.AffiliationSource
 import dev.yutakobayashi.tansu.domain.Analysis
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
+import dev.yutakobayashi.tansu.domain.Card
+import dev.yutakobayashi.tansu.domain.CardMerge
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.DuplicateMatch
+import dev.yutakobayashi.tansu.domain.DuplicateStrength
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ReadResultReview
+import dev.yutakobayashi.tansu.domain.Uid
 import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
@@ -51,14 +58,43 @@ sealed interface ReviewUiState {
    * @property replaces 保存すると置き換わる、この名刺画像から保存済みの名刺の件数（ADR 0016）。
    *   解析し直したときだけ 1 以上になる。
    */
-  data class Reviewing(val review: ReadResultReview, val isSaving: Boolean = false, val replaces: Int = 0) :
-    ReviewUiState
+  data class Reviewing(
+    val review: ReadResultReview,
+    val isSaving: Boolean = false,
+    val replaces: Int = 0,
+    /** 候補の位置ごとの、同じ人かもしれない保存済みの名刺（ADR 0019）。 */
+    val duplicates: Map<Int, DuplicateMatch> = emptyMap(),
+    /** 利用者が選び直した、重複の扱い。選んでいない候補は [duplicateChoice] の既定になる。 */
+    val choices: Map<Int, DuplicateChoice> = emptyMap(),
+  ) : ReviewUiState {
+    /** [index] の候補の、重複の扱い。重複が無ければ `null`。 */
+    fun duplicateChoice(index: Int): DuplicateChoice? =
+      duplicates[index]?.let { choices[index] ?: DuplicateChoice.defaultFor(it.strength) }
+  }
 
   /** レビューを終えた。画面を閉じる。 */
   data object Done : ReviewUiState
 
   /** 既にレビューを終えた画像。保存済みの名刺の操作は、[sourceImage] の画像詳細で扱う。 */
   data class AlreadyCompleted(val sourceImage: ContentHash) : ReviewUiState
+}
+
+/** 保存済みの名刺と同じ人かもしれない候補を、どう保存するか（ADR 0019）。 */
+enum class DuplicateChoice {
+  /** 保存済みの名刺にまとめる。会社・部署・役職・住所・固定電話は、この名刺のものにする。 */
+  MergeWithNewAffiliation,
+
+  /** 保存済みの名刺にまとめる。会社などは保存済みのまま残す。 */
+  MergeWithSavedAffiliation,
+
+  /** 別の名刺として保存する。 */
+  Separate;
+
+  companion object {
+    /** 根拠が強ければまとめ、弱ければ別に保存するのを既定にする。 */
+    fun defaultFor(strength: DuplicateStrength): DuplicateChoice =
+      if (strength == DuplicateStrength.Likely) MergeWithNewAffiliation else Separate
+  }
 }
 
 /** 解析が失敗した理由。画面の文言を選ぶのに使う。 */
@@ -87,6 +123,7 @@ class ReviewViewModel(
   /** 解析を実行する列。解析ボタンも連続撮影（ADR 0015）も、この列に入れて結果を待つ。 */
   private val analysisQueue: AnalysisQueue,
   private val now: () -> LocalDateTime = LocalDateTime::now,
+  private val duplicates: DuplicateFinder = DuplicateFinder(cards),
 ) : ViewModel() {
   /** 選んだ認証方式が解析に使える状態か。使えなければ解析ボタンを無効にする（AC13）。 */
   val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
@@ -183,7 +220,14 @@ class ReviewViewModel(
           null -> analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
         }.let { state ->
           // 解析し直した結果なら、保存で置き換わる名刺の件数を添える。
-          if (state is ReviewUiState.Reviewing) state.copy(replaces = cards.cards(hash).size) else state
+          if (state is ReviewUiState.Reviewing) {
+            state.copy(
+              replaces = cards.cards(hash).size,
+              duplicates = duplicates.matches(hash, state.review.candidates.map { it.candidate }),
+            )
+          } else {
+            state
+          }
         }
       return
     }
@@ -302,6 +346,13 @@ class ReviewViewModel(
     _state.value = current.copy(review = current.review.select(index, include))
   }
 
+  /** [index] の候補の、重複の扱いを選ぶ。 */
+  fun chooseDuplicate(index: Int, choice: DuplicateChoice) {
+    val current = _state.value as? ReviewUiState.Reviewing ?: return
+    if (current.isSaving || index !in current.duplicates) return
+    _state.value = current.copy(choices = current.choices + (index to choice))
+  }
+
   /**
    * 保存対象の候補を名刺として保存し、レビューを終える。
    *
@@ -313,7 +364,25 @@ class ReviewViewModel(
     val hash = checkNotNull(sourceImage) { "Reviewing requires an imported source image" }
     _state.value = current.copy(isSaving = true)
     viewModelScope.launch {
-      cards.completeReview(hash, current.review.confirm())
+      val separate = ArrayList<Card>()
+      // 同じ保存済みの名刺に 2 件以上まとめるときは、まとめた結果に重ねる。
+      val merges = LinkedHashMap<Uid, Card>()
+      val keptSeparate = ArrayList<Pair<Uid, Uid>>()
+      current.review.selected.sorted().zip(current.review.confirm()).forEach { (index, card) ->
+        val match = current.duplicates[index]
+        val choice = current.duplicateChoice(index)
+        if (match == null || choice == null || choice == DuplicateChoice.Separate) {
+          separate += card
+          // 利用者が自分で「別の人」を選んだ組だけ覚える。既定のまま保存した組は、あとで重複の候補に出す。
+          if (match != null && current.choices[index] == DuplicateChoice.Separate) keptSeparate += card.uid to match.card.uid
+        } else {
+          val affiliation =
+            if (choice == DuplicateChoice.MergeWithNewAffiliation) AffiliationSource.Incoming else AffiliationSource.Existing
+          val existing = merges[match.card.uid] ?: match.card
+          merges[match.card.uid] = CardMerge.merge(existing, card, affiliation, DuplicateFinder::phoneKey)
+        }
+      }
+      cards.completeReview(hash, separate, merges.values.toList(), keptSeparate)
       // 確認待ちがほかにもあれば、続けて確認できるよう、次の画像を先に決めておく。
       _nextToReview.value =
         try {

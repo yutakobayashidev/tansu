@@ -207,12 +207,24 @@ class CardRepository(
       transition(sourceImage, from = listOf(AWAITING_REVIEW), to = COMPLETED)
       dao.deleteCandidates(sourceImage.value)
       val previous = dao.cards(sourceImage.value).map { it.toDomain() }
-      if (previous.isEmpty() || cards.isNotEmpty()) {
+      // 置き換わる名刺にまとめてつないでいた画像（ADR 0019）。同じ UID が残る名刺には、つなぎ直す。
+      val links = previous.associate { it.uid to dao.mergedImages(it.uid.toString()) }
+      var unlinked = emptyList<String>()
+      if (previous.isEmpty() || cards.isNotEmpty() || merges.isNotEmpty()) {
         if (previous.isNotEmpty()) {
           dao.deleteCards(sourceImage.value)
           dao.setCandidateCount(sourceImage.value, reviewed)
         }
-        dao.insertCards(cards.keepingUidsOf(previous).map { it.toEntity(sourceImage, provenance) })
+        val saved = cards.keepingUidsOf(previous)
+        dao.insertCards(saved.map { it.toEntity(sourceImage, provenance) })
+        val kept = saved.mapTo(HashSet()) { it.uid }
+        for ((uid, images) in links) {
+          if (uid in kept) {
+            dao.insertMergedImages(images.map { CardMergedImageEntity(uid.toString(), it) })
+          } else {
+            unlinked = unlinked + images
+          }
+        }
       }
       // 保存済みの名刺とまとめた候補（ADR 0019）。保存済みの名刺を書き換え、この名刺画像をつなぐ。
       for (merged in merges) {
@@ -223,7 +235,7 @@ class CardRepository(
         }
       }
       dao.insertKeptSeparate(keptSeparate.map { (a, b) -> keptSeparateEntity(a, b) })
-      discardIfUnreferenced(sourceImage)
+      discardIfUnreferenced(sourceImage) + unlinked.distinct().flatMap { discardIfUnreferenced(ContentHash(it)) }
     }
     discarded.forEach(::deleteFiles)
     _revision.update { it + 1 }

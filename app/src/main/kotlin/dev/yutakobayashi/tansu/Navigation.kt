@@ -10,6 +10,7 @@ import androidx.navigation3.ui.NavDisplay
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.ui.detail.ImageDetailScreen
 import dev.yutakobayashi.tansu.ui.detail.SavedImagesScreen
+import dev.yutakobayashi.tansu.ui.duplicates.DuplicatesScreen
 import dev.yutakobayashi.tansu.ui.home.HomeScreen
 import dev.yutakobayashi.tansu.ui.review.ReviewScreen
 import dev.yutakobayashi.tansu.ui.settings.SettingsScreen
@@ -68,8 +69,10 @@ fun MainNavigation() {
           SavedImagesScreen(
             onBack = { pop(key) },
             onOpenImage = { push(key, ImageDetail(it.value)) },
+            onOpenDuplicates = { push(key, Duplicates) },
           )
         }
+        entry<Duplicates> { key -> DuplicatesScreen(onBack = { pop(key) }) }
         entry<ImageDetail> { key ->
           ImageDetailScreen(
             sourceImage = ContentHash(key.contentHash),

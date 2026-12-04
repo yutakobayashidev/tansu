@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,12 +71,14 @@ import dev.yutakobayashi.tansu.domain.CandidateReview
 import dev.yutakobayashi.tansu.domain.CardDetails
 import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.DuplicateMatch
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.ui.common.DeleteImageAction
 import dev.yutakobayashi.tansu.ui.common.canCaptureBack
+import dev.yutakobayashi.tansu.ui.common.duplicateReasonText
 import dev.yutakobayashi.tansu.ui.common.failureMessage
 import dev.yutakobayashi.tansu.ui.common.rememberBackCapture
 import dev.yutakobayashi.tansu.ui.home.FolderThumbnails
@@ -144,6 +149,7 @@ fun ReviewScreen(
     onAnalyze = viewModel::analyze,
     onSelect = viewModel::select,
     onSave = viewModel::save,
+    onChooseDuplicate = viewModel::chooseDuplicate,
     onDeleteImage = viewModel::deleteImage,
     onAddBack = if (canCaptureBack) captureBack else null,
     loadImage = { sizePx -> images.load(FolderImage(documentUri, displayName, null, null), sizePx) },
@@ -164,6 +170,7 @@ internal fun ReviewScreen(
   onSelect: (index: Int, include: Boolean) -> Unit,
   onSave: () -> Unit,
   modifier: Modifier = Modifier,
+  onChooseDuplicate: (index: Int, choice: DuplicateChoice) -> Unit = { _, _ -> },
   onDeleteImage: () -> Unit = {},
   /** 裏を撮って解析する（ADR 0016）。スキャナを使えない端末では `null` にし、ボタンを出さない。 */
   onAddBack: (() -> Unit)? = null,
@@ -245,7 +252,7 @@ internal fun ReviewScreen(
             if (state.review.isNoCardsFound) {
               NoCardsFound(enabled = !state.isSaving, onClose = onSave)
             } else {
-              Candidates(state.review, enabled = !state.isSaving, onSelect = onSelect, onSave = onSave)
+              Candidates(state, enabled = !state.isSaving, onSelect = onSelect, onChooseDuplicate = onChooseDuplicate, onSave = onSave)
             }
         }
       }
@@ -358,11 +365,13 @@ private fun NoCardsFound(enabled: Boolean, onClose: () -> Unit) {
 
 @Composable
 private fun Candidates(
-  review: ReadResultReview,
+  state: ReviewUiState.Reviewing,
   enabled: Boolean,
   onSelect: (index: Int, include: Boolean) -> Unit,
+  onChooseDuplicate: (index: Int, choice: DuplicateChoice) -> Unit,
   onSave: () -> Unit,
 ) {
+  val review = state.review
   val pagerState = rememberPagerState { review.candidates.size }
   Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
@@ -382,6 +391,9 @@ private fun Candidates(
         selected = review.isSelected(index),
         enabled = enabled,
         onSelect = { onSelect(index, it) },
+        duplicate = state.duplicates[index],
+        duplicateChoice = state.duplicateChoice(index),
+        onChooseDuplicate = { onChooseDuplicate(index, it) },
       )
     }
     val count = review.selected.size
@@ -402,6 +414,9 @@ private fun CandidatePage(
   selected: Boolean,
   enabled: Boolean,
   onSelect: (Boolean) -> Unit,
+  duplicate: DuplicateMatch? = null,
+  duplicateChoice: DuplicateChoice? = null,
+  onChooseDuplicate: (DuplicateChoice) -> Unit = {},
 ) {
   val attention = review.attention
   val colors = attentionColors(attention)
@@ -437,7 +452,65 @@ private fun CandidatePage(
       if (review.sharesFn) {
         Banner(stringResource(R.string.review_same_fn), null, ReviewTestTags.sameFnNotice(index))
       }
+      // 保存する候補にだけ、保存済みの名刺との重複（ADR 0019）を尋ねる。
+      if (duplicate != null && duplicateChoice != null && selected) {
+        DuplicateNotice(index, duplicate, duplicateChoice, enabled, onChooseDuplicate)
+      }
       Properties(index, review)
+    }
+  }
+}
+
+/** 保存済みの名刺と同じ人かもしれないことを伝え、まとめるか別に保存するかを選ばせる（ADR 0019）。 */
+@Composable
+private fun DuplicateNotice(
+  index: Int,
+  match: DuplicateMatch,
+  choice: DuplicateChoice,
+  enabled: Boolean,
+  onChoose: (DuplicateChoice) -> Unit,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    shape = RoundedCornerShape(4.dp),
+    modifier = Modifier.fillMaxWidth().testTag(ReviewTestTags.duplicateNotice(index)),
+  ) {
+    Column(Modifier.padding(8.dp)) {
+      val organization = match.card.details.org?.value
+      Text(
+        if (organization == null) {
+          stringResource(R.string.duplicate_notice, match.card.fn.value)
+        } else {
+          stringResource(R.string.duplicate_notice_with_org, match.card.fn.value, organization)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+      )
+      Text(duplicateReasonText(match.reasons), style = MaterialTheme.typography.bodySmall)
+      Column(Modifier.selectableGroup()) {
+        DuplicateChoice.entries.forEach { option ->
+          Row(
+            Modifier.fillMaxWidth()
+              .selectable(selected = option == choice, enabled = enabled, role = Role.RadioButton, onClick = { onChoose(option) })
+              .padding(vertical = 6.dp)
+              .testTag(ReviewTestTags.duplicateChoice(index, option)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            RadioButton(selected = option == choice, onClick = null, enabled = enabled)
+            Text(
+              stringResource(
+                when (option) {
+                  DuplicateChoice.MergeWithNewAffiliation -> R.string.duplicate_merge_new
+                  DuplicateChoice.MergeWithSavedAffiliation -> R.string.duplicate_merge_saved
+                  DuplicateChoice.Separate -> R.string.duplicate_separate
+                }
+              ),
+              style = MaterialTheme.typography.bodyMedium,
+            )
+          }
+        }
+      }
     }
   }
 }
@@ -623,6 +696,10 @@ object ReviewTestTags {
   fun warningNotice(index: Int) = "review_warning_$index"
 
   fun sameFnNotice(index: Int) = "review_same_fn_$index"
+
+  fun duplicateNotice(index: Int) = "review_duplicate_$index"
+
+  fun duplicateChoice(index: Int, choice: DuplicateChoice) = "review_duplicate_${index}_${choice.name}"
 
   /** 項目の行。`EMAIL` のように複数ある項目は [position] で区別する。 */
   fun property(index: Int, name: String, position: Int = 0) = "review_property_${index}_${name}_$position"
