@@ -22,7 +22,8 @@ Where a test goes:
   (320x470dp) leaves parts of the screens off-screen, so `assertIsDisplayed`
   fails.
 - **Instrumented tests** in `app/src/androidTest/` are only for what Robolectric
-  cannot emulate, such as Android Keystore (`KeystoreSecretCipherTest`). CI does
+  cannot emulate, such as Android Keystore (`KeystoreSecretCipherTest`) and the
+  Contacts Provider (`AndroidContactsAccessTest`, ADR 0018). CI does
   not run them; run them on the development AVD with
   `android-dev gradle connectedDebugAndroidTest`.
 - **End-to-end flows** are Maestro flows, run on the emulator or a device as

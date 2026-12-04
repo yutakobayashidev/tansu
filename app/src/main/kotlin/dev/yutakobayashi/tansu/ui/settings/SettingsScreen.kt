@@ -69,6 +69,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     authMethods = remember(selection) { selection.methods.map { it.id } },
     selectedAuthMethod = selectedAuthMethod,
     onSelectAuthMethod = selection::select,
+    contactsSync = { ContactsSyncSettings() },
   )
 }
 
@@ -87,6 +88,8 @@ internal fun SettingsScreen(
   selectedAuthMethod: String = ByoAuthMethod.ID,
   onSelectAuthMethod: (String) -> Unit = {},
   methodSettings: @Composable (id: String) -> Unit = { FlaggedAuthMethodSettings(it, onSelectAuthMethod) },
+  /** 連絡先との同期（ADR 0018）の設定。解析の設定の下に置く。 */
+  contactsSync: @Composable () -> Unit = {},
 ) {
   Scaffold(
     modifier = modifier,
@@ -112,6 +115,8 @@ internal fun SettingsScreen(
       } else {
         methodSettings(selectedAuthMethod)
       }
+      HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+      contactsSync()
     }
   }
 }
