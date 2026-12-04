@@ -5,14 +5,16 @@ import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.CardDetails
+import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.CopiedFileRef
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import dev.yutakobayashi.tansu.domain.PropertyValue
+import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.SavedCard
+import dev.yutakobayashi.tansu.domain.SocialProfile
 import dev.yutakobayashi.tansu.domain.SourceImage
 import dev.yutakobayashi.tansu.domain.Uid
-import dev.yutakobayashi.tansu.domain.SocialProfile
 import java.util.UUID
 
 internal fun SourceImage.toEntity() = SourceImageEntity(contentHash.value, copiedFile.value)
@@ -41,12 +43,20 @@ internal fun Candidate.toEntity(position: Int) = CandidateEntity(
   position = position,
   fn = fn?.value,
   details = details.toColumns(),
+  // 並びを固定し、同じ候補が同じ JSON になるようにする。
+  qrValues = qrValues.map { StoredQrValue(it.field.name, it.value.value) }.sortedWith(compareBy({ it.field }, { it.value })),
 )
 
 internal fun CandidateEntity.toDomain() = Candidate(
   sourceImage = ContentHash(sourceImage),
   fn = PropertyValue.of(fn),
   details = details.toDomain(),
+  // 知らない項目名（新しい版が書いた値）と空の値は読み飛ばす。
+  qrValues =
+    qrValues.mapNotNullTo(HashSet()) { stored ->
+      val field = CardField.entries.firstOrNull { it.name == stored.field } ?: return@mapNotNullTo null
+      PropertyValue.of(stored.value)?.let { QrValue(field, it) }
+    },
 )
 
 internal fun Card.toEntity(sourceImage: ContentHash) = CardEntity(

@@ -140,4 +140,45 @@ class HomeScreenTest {
     composeTestRule.onNodeWithTag(HomeTestTags.CAPTURE_REPICK).performClick()
     assertEquals(1, repicked)
   }
+
+  @Test
+  fun savingShowsABusyDialogOverTheScreen() {
+    // 保存中に別の画面へ移ると、戻ったときにスキャナが不意に開く。保存が終わるまでダイアログで覆う。
+    composeTestRule.setContent {
+      TansuTheme {
+        HomeScreen(isSettingsComplete = true, onOpenSettings = {}, canCapture = true, capture = CaptureUiState.Saving)
+      }
+    }
+
+    composeTestRule.onNodeWithTag(HomeTestTags.CAPTURE_BUSY).assertIsDisplayed()
+  }
+
+  @Test
+  fun scannerThatCouldNotOpenIsNotReportedAsASaveFailure() {
+    composeTestRule.setContent {
+      TansuTheme {
+        HomeScreen(isSettingsComplete = true, onOpenSettings = {}, canCapture = true, capture = CaptureUiState.ScanFailed)
+      }
+    }
+
+    composeTestRule.onNodeWithText(string(R.string.capture_scan_failed)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.capture_failed)).assertDoesNotExist()
+  }
+
+  @Test
+  fun analyzingNoticeShowsHowManyCardsAreInTheQueue() {
+    // ADR 0015: 連続撮影で、何枚が解析中かと、撮影の終え方を示す。
+    composeTestRule.setContent {
+      TansuTheme { HomeScreen(isSettingsComplete = true, onOpenSettings = {}, analyzingCount = 2) }
+    }
+
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYZING_NOTICE).assertIsDisplayed()
+  }
+
+  @Test
+  fun analyzingNoticeIsHiddenWhenTheQueueIsEmpty() {
+    composeTestRule.setContent { TansuTheme { HomeScreen(isSettingsComplete = true, onOpenSettings = {}) } }
+
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYZING_NOTICE).assertDoesNotExist()
+  }
 }
