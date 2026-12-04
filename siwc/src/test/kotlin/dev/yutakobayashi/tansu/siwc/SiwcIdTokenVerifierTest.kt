@@ -75,11 +75,33 @@ class SiwcIdTokenVerifierTest {
   }
 
   @Test
-  fun `aud が複数なら azp が client_id のときだけ通す`() {
+  fun `aud に client_id 以外が混ざれば、azp が client_id でも拒否する（OIDC Core 3_1_3_7）`() {
     val audiences = listOf("other", CLIENT_ID)
-    assertTrue(verify(valid(mapOf("aud" to audiences, "azp" to CLIENT_ID))) is IdTokenVerification.Verified)
+    assertTrue(verify(valid(mapOf("aud" to listOf(CLIENT_ID), "azp" to CLIENT_ID))) is IdTokenVerification.Verified)
+    assertRejected(IdTokenRejection.AudienceMismatch, verify(valid(mapOf("aud" to audiences, "azp" to CLIENT_ID))))
     assertRejected(IdTokenRejection.AudienceMismatch, verify(valid(mapOf("aud" to audiences))))
     assertRejected(IdTokenRejection.AudienceMismatch, verify(valid(mapOf("aud" to audiences, "azp" to "other"))))
+  }
+
+  @Test
+  fun `discovery の issuer が期待する値と違えば、その鍵を使わない（OIDC Discovery 4_3）`() {
+    val verifier =
+      SiwcIdTokenVerifier(
+        server.url(TestIdTokens.DISCOVERY_PATH).toString(),
+        expectedIssuer = "https://issuer.example.invalid",
+        diagnostics = { _, _ -> },
+      )
+
+    assertEquals(IdTokenVerification.ServerError(200), verifier.verify(valid(), CLIENT_ID, NONCE, now))
+  }
+
+  @Test
+  fun `discovery が https のとき、http のエンドポイントは使わない（RFC 7009 2）`() {
+    val discovery = "https://auth.openai.com/.well-known/openid-configuration"
+    assertTrue(SiwcEndpoints.isAllowedEndpoint("https://auth.openai.com/oauth/revoke", discovery))
+    assertFalse(SiwcEndpoints.isAllowedEndpoint("http://auth.openai.com/oauth/revoke", discovery))
+    assertFalse(SiwcEndpoints.isAllowedEndpoint("ftp://auth.openai.com/x", discovery))
+    assertTrue(SiwcEndpoints.isAllowedEndpoint("http://127.0.0.1:1/jwks", "http://127.0.0.1:1/.well-known/openid-configuration"))
   }
 
   @Test
