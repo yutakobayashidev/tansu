@@ -58,6 +58,26 @@ class ImageDetailScreenTest {
     composeTestRule.onNodeWithText("佐藤 花子").assertIsDisplayed()
   }
 
+  /** ADR 0014: 両面の名刺は表と裏の両方を見出し付きで出し、どちらも全画面で開ける。 */
+  @Test
+  fun twoSidedCardShowsTheFrontAndTheBack() {
+    show(ImageDetailUiState.Loaded(FILE, listOf(YAMADA), backFile = File("back")))
+
+    composeTestRule.onNodeWithText(string(R.string.detail_front)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.detail_back)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ImageDetailTestTags.IMAGE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ImageDetailTestTags.BACK_IMAGE).assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag(ImageDetailTestTags.FULL_SCREEN).assertIsDisplayed()
+  }
+
+  @Test
+  fun oneSidedImageHasNoSideHeadings() {
+    show(ImageDetailUiState.Loaded(FILE, listOf(YAMADA)))
+
+    composeTestRule.onNodeWithTag(ImageDetailTestTags.BACK_IMAGE).assertDoesNotExist()
+    composeTestRule.onNodeWithText(string(R.string.detail_front)).assertDoesNotExist()
+  }
+
   /** ADR 0008: 併記された氏名は、ある名刺にだけ別表記の行として出る。 */
   @Test
   fun alternateNameIsShownOnlyForCardsThatHaveOne() {

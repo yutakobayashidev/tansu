@@ -8,6 +8,8 @@ import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.CardDetails
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.ImageProgress
+import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
@@ -298,6 +300,121 @@ class CardRepositoryTest {
     assertEquals(listOf(second, first), images.map { it.image.contentHash })
     assertEquals(listOf(secondCards, firstCards), images.map { it.cards })
     assertFalse(images.any { it.image.contentHash == pending })
+  }
+
+  @Test
+  fun twoSidedCardIsRecordedAndSurvivesARestart() = runTest {
+    // ADR 0014: 組は表と裏の内容ハッシュで記録し、取り込む前から引ける。
+    val front = ContentHash(sha256(IMAGE))
+    val back = ContentHash(sha256(OTHER_IMAGE))
+
+    repository.recordTwoSided(TwoSidedCard(front, back))
+    restartProcess()
+
+    assertEquals(back, repository.backOf(front))
+    assertNull(repository.backOf(back))
+    assertEquals(listOf(TwoSidedCard(front, back)), repository.twoSided(listOf(back)))
+    assertEquals(listOf(TwoSidedCard(front, back)), repository.twoSided(listOf(front, back)))
+    assertTrue(repository.twoSided(listOf(ContentHash(sha256(ByteArray(1))))).isEmpty())
+  }
+
+  @Test
+  fun backIsCopiedUnmodifiedWithoutAnAnalysisOfItsOwn() = runTest {
+    val front = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    val back = ContentHash(sha256(OTHER_IMAGE))
+    repository.recordTwoSided(TwoSidedCard(front, back))
+    assertNull(repository.backImage(front))
+
+    val image = repository.importBack(front, ByteArrayInputStream(OTHER_IMAGE))
+
+    assertEquals(back, image.contentHash)
+    assertEquals(image, repository.backImage(front))
+    assertArrayEquals(OTHER_IMAGE, repository.file(image).readBytes())
+    assertNull(repository.analysis(back))
+    assertEquals(mapOf(back to ImageProgress.Unprocessed), repository.progress(listOf(back)))
+  }
+
+  @Test
+  fun backWithDifferentContentIsNotImported() = runTest {
+    val front = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.recordTwoSided(TwoSidedCard(front, ContentHash(sha256(OTHER_IMAGE))))
+
+    val result = runCatching { repository.importBack(front, ByteArrayInputStream(ByteArray(8) { 1 })) }
+
+    assertTrue(result.exceptionOrNull() is java.io.IOException)
+    assertNull(repository.backImage(front))
+    assertEquals(listOf(front.value), imageDirectory.list()!!.toList())
+  }
+
+  @Test
+  fun savedImageRefersToBothTheFrontAndTheBack() = runTest {
+    val (front, cards) = saveTwoSidedCards("山田 太郎")
+
+    val saved = repository.savedImages().single()
+
+    assertEquals(front, saved.image.contentHash)
+    assertEquals(ContentHash(sha256(OTHER_IMAGE)), saved.back?.contentHash)
+    assertEquals(cards, saved.cards)
+    assertArrayEquals(OTHER_IMAGE, repository.file(saved.back!!).readBytes())
+  }
+
+  @Test
+  fun deletingTheLastCardOfATwoSidedCardDeletesBothCopiesButKeepsThePair() = runTest {
+    val (front, cards) = saveTwoSidedCards("山田 太郎")
+    val back = ContentHash(sha256(OTHER_IMAGE))
+    val frontFile = repository.file(repository.sourceImage(front)!!)
+    val backFile = repository.file(repository.sourceImage(back)!!)
+
+    val outcome = repository.deleteCard(front, cards.single().uid)
+
+    assertEquals(CardDeletionOutcome.SourceImageDiscarded, outcome)
+    assertNull(repository.sourceImage(front))
+    assertNull(repository.sourceImage(back))
+    assertFalse(frontFile.exists())
+    assertFalse(backFile.exists())
+    // フォルダに表と裏が残っている限り、一覧で裏を隠し、もう一度 2 枚で解析できるようにする。
+    assertEquals(back, repository.backOf(front))
+  }
+
+  @Test
+  fun rejectingAllCandidatesOfATwoSidedCardDeletesBothCopies() = runTest {
+    val front = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    val back = ContentHash(sha256(OTHER_IMAGE))
+    repository.recordTwoSided(TwoSidedCard(front, back))
+    repository.importBack(front, ByteArrayInputStream(OTHER_IMAGE))
+    repository.startAnalysis(front)
+    repository.recordReadResult(front, listOf(candidate(front, "山田 太郎")))
+
+    assertEquals(ReviewOutcome.SourceImageDiscarded, repository.completeReview(front, emptyList()))
+
+    assertNull(repository.sourceImage(back))
+    assertTrue(imageDirectory.list()!!.isEmpty())
+  }
+
+  @Test
+  fun backThatIsAlsoAnalyzedOnItsOwnIsKept() = runTest {
+    val (front, cards) = saveTwoSidedCards("山田 太郎")
+    val back = ContentHash(sha256(OTHER_IMAGE))
+    // 同じ内容の画像を、別に片面として取り込んだ場合。
+    repository.import(ByteArrayInputStream(OTHER_IMAGE))
+
+    repository.deleteCard(front, cards.single().uid)
+
+    assertArrayEquals(OTHER_IMAGE, repository.file(repository.sourceImage(back)!!).readBytes())
+    assertEquals(AnalysisStatus.NotAnalyzed, repository.analysis(back)!!.status)
+  }
+
+  /** [IMAGE] を表、[OTHER_IMAGE] を裏とする両面の名刺を取り込み、[names] の候補をすべて確定して保存する。 */
+  private suspend fun saveTwoSidedCards(vararg names: String): Pair<ContentHash, List<Card>> {
+    repository.recordTwoSided(TwoSidedCard(ContentHash(sha256(IMAGE)), ContentHash(sha256(OTHER_IMAGE))))
+    val front = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.importBack(front, ByteArrayInputStream(OTHER_IMAGE))
+    repository.startAnalysis(front)
+    val candidates = names.map { candidate(front, it) }
+    repository.recordReadResult(front, candidates)
+    val cards = candidates.map { (it.confirm() as ConfirmationResult.Confirmed).card }
+    repository.completeReview(front, cards)
+    return front to cards
   }
 
   /** [bytes] を取り込み、[names] の候補をすべて確定して保存する。 */

@@ -14,11 +14,13 @@ import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.FakeAnalysisClient
 import dev.yutakobayashi.tansu.testing.chatCompletionBody
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -26,6 +28,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -79,6 +85,15 @@ class AnalysisRunnerTest {
 
   private suspend fun importImage(): ContentHash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
 
+  /** 両面の名刺として表と裏の組を記録し、表と裏を取り込んで、表の内容ハッシュを返す。 */
+  private suspend fun importTwoSided(): ContentHash {
+    val front = importImage()
+    val back = ContentHash(sha256(BACK))
+    repository.recordTwoSided(TwoSidedCard(front, back))
+    repository.importBack(front, ByteArrayInputStream(BACK))
+    return front
+  }
+
   @Test
   fun unauthorizedFailsWithNoCardsAndRetrySendsExactlyOneMoreRequest() = runTest {
     // AC7
@@ -125,9 +140,9 @@ class AnalysisRunnerTest {
     val hash = importImage()
     server.enqueue(MockResponse().setBody(chatCompletionBody("""{"cards":[]}""")))
     var sent: AnalysisImage? = null
-    val recording = AnalysisClient { image ->
-      sent = image
-      ChatCompletionsAnalysisClient().analyze(credentials!!, image)
+    val recording = AnalysisClient { images ->
+      sent = images.single()
+      ChatCompletionsAnalysisClient().analyze(credentials!!, images)
     }
 
     val result = runner(recording).run(hash)
@@ -223,9 +238,76 @@ class AnalysisRunnerTest {
     assertTrue(repository.analysis(hash)!!.status is AnalysisStatus.AwaitingReview)
   }
 
+  @Test
+  fun onePageSendsOneImageAsBefore() = runTest {
+    val hash = importImage()
+    val client = FakeAnalysisClient().enqueue(AnalysisFixture.JapaneseSingle)
+
+    runner(client).run(hash)
+
+    assertEquals(1, client.callCount)
+    assertArrayEquals(IMAGE, client.calls.single().images.single().bytes)
+  }
+
+  @Test
+  fun twoSidedCardSendsTheFrontAndBackInOneCall() = runTest {
+    // ADR 0014: 表と裏を 1 回の要求で送り、解析と候補は表に結び付ける。
+    val front = importTwoSided()
+    val client = FakeAnalysisClient().enqueue(AnalysisFixture.JapaneseSingle)
+
+    val result = runner(client).run(front) as AnalysisRunResult.Read
+
+    assertEquals(1, client.callCount)
+    val sent = client.calls.single().images
+    assertEquals(2, sent.size)
+    assertArrayEquals(IMAGE, sent[0].bytes)
+    assertArrayEquals(BACK, sent[1].bytes)
+    assertEquals(front, result.candidates.single().sourceImage)
+    assertTrue(repository.analysis(front)!!.status is AnalysisStatus.AwaitingReview)
+    assertEquals(null, repository.analysis(ContentHash(sha256(BACK))))
+  }
+
+  @Test
+  fun twoSidedCardPutsBothImagesInOneChatCompletionsRequest() = runTest {
+    val front = importTwoSided()
+    server.enqueue(MockResponse().setBody(chatCompletionBody(CARD_JSON)))
+
+    runner().run(front)
+
+    assertEquals(1, server.requestCount)
+    val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+    val messages = body["messages"]!!.jsonArray
+    assertEquals(CardReading.instructions(2), messages.first().jsonObject["content"]!!.jsonPrimitive.content)
+    val urls =
+      messages.last().jsonObject["content"]!!.jsonArray.map { it.jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content }
+    assertEquals(listOf(IMAGE, BACK).map { "data:image/png;base64," + Base64.getEncoder().encodeToString(it) }, urls)
+  }
+
+  @Test
+  fun qrCodesAreReadFromBothTheFrontAndTheBack() = runTest {
+    val front = importTwoSided()
+    val client = FakeAnalysisClient().enqueue(AnalysisFixture.AlternateScriptName)
+    val scanned = mutableListOf<ByteArray>()
+    val scanner = QrCodeScanner { image ->
+      scanned += image
+      if (image.contentEquals(BACK)) listOf(QrCode.Url("https://example.com/back")) else emptyList()
+    }
+
+    val result = runner(client, scanner).run(front) as AnalysisRunResult.Read
+
+    assertEquals(2, scanned.size)
+    assertArrayEquals(IMAGE, scanned[0])
+    assertArrayEquals(BACK, scanned[1])
+    assertTrue("https://example.com/back" in result.candidates.single().details.url.map { it.value })
+  }
+
   private companion object {
     const val DATABASE = "analysis-runner-test.db"
     val IMAGE = pngBytes(40, 25)
+    val BACK = pngBytes(41, 25)
+
+    fun sha256(bytes: ByteArray): String =
+      java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     const val CARD_JSON =
       """{"cards":[{"fn":"山田 太郎","fn_alt":null,"n":null,"org":null,"org_alt":null,"org_unit":null,"title":null,"tel":[],""" +

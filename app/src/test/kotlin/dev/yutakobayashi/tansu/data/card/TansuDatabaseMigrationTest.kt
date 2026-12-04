@@ -130,6 +130,38 @@ class TansuDatabaseMigrationTest {
     assertEquals(emptyList<Any>(), details.social)
   }
 
+  /** ADR 0014: 表と裏の組の表を加える前（版 7）の名刺画像は、どれも片面として読め、移行後に組を記録できる。 */
+  @Test
+  fun imagesSavedInVersion7AreOneSidedAndPairsCanBeRecorded() = runTest {
+    createDatabase(version = 7) { db ->
+      db.insertOrThrow("source_image", null, ContentValues().apply {
+        put("content_hash", HASH)
+        put("copied_file", HASH)
+      })
+      db.insertOrThrow("analysis", null, ContentValues().apply {
+        put("source_image", HASH)
+        put("status", StoredAnalysisStatus.COMPLETED.name)
+        put("candidate_count", 1)
+      })
+      db.insertOrThrow("card", null, emptyDetails().apply {
+        put("uid", UID)
+        put("source_image", HASH)
+        put("fn", "山田 太郎")
+        put("org_alt", "Sample Trading Co., Ltd.")
+      })
+    }
+
+    val dao = TansuDatabase.build(context, DATABASE).also { database = it }.cardDao()
+
+    val card = dao.savedCards().single().toDomain().card
+    assertEquals("山田 太郎", card.fn.value)
+    assertEquals("Sample Trading Co., Ltd.", card.details.orgAlt?.value)
+    assertNull(dao.backOf(HASH))
+    dao.insertTwoSided(TwoSidedCardEntity(HASH, BACK_HASH))
+    assertEquals(BACK_HASH, dao.backOf(HASH))
+    assertEquals(listOf(TwoSidedCardEntity(HASH, BACK_HASH)), dao.twoSided(listOf(BACK_HASH)))
+  }
+
   /** [version] の schema の表と索引を作り、Room が記録する版と識別ハッシュを書いてから [seed] で行を入れる。 */
   private fun createDatabase(version: Int, seed: (SQLiteDatabase) -> Unit) {
     val schema = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject.getValue("database").jsonObject
@@ -165,5 +197,6 @@ class TansuDatabaseMigrationTest {
     const val DATABASE = "migration-test.db"
     const val HASH = "0000000000000000000000000000000000000000000000000000000000000000"
     const val UID = "00000000-0000-4000-8000-000000000001"
+    const val BACK_HASH = "1111111111111111111111111111111111111111111111111111111111111111"
   }
 }

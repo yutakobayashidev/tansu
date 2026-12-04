@@ -59,7 +59,8 @@ sealed interface Failure {
  * フォルダの画像 1 枚を解析し、読み取り結果をレビューして保存する。
  *
  * 画像を開いただけでは取り込みも HTTP リクエストもしない。利用者が解析ボタンを押したときに初めて
- * 取り込み、解析を 1 回だけ実行する（AC2）。保存は既定で確定できる候補すべてを対象にする（AC15）。
+ * 取り込み、解析を 1 回だけ実行する（AC2）。両面の名刺の表なら、裏も取り込んで 2 枚を 1 回で送る（ADR 0014）。
+ * 保存は既定で確定できる候補すべてを対象にする（AC15）。
  */
 class ReviewViewModel(
   private val documentUri: String,
@@ -118,12 +119,26 @@ class ReviewViewModel(
           return@launch
         }
       }
+      importBack(analysis.sourceImage)
       _state.value =
         when (val result = runner.run(analysis.sourceImage)) {
           is AnalysisRunResult.Read -> ReviewUiState.Reviewing(ReadResultReview.of(result.candidates))
           is AnalysisRunResult.Failed -> ReviewUiState.NotAnalyzed(Failure.Analysis(result.failure))
           AnalysisRunResult.NotConfigured -> ReviewUiState.NotAnalyzed(Failure.NotConfigured)
         }
+    }
+  }
+
+  /**
+   * 両面の名刺の表なら、裏を取り込んで表と一緒に解析できるようにする（ADR 0014）。
+   *
+   * 裏を読めなければ取り込まず、表だけを解析する。表は読めているので、解析そのものは止めない。
+   */
+  private suspend fun importBack(front: ContentHash) {
+    try {
+      folders.importBack(front)
+    } catch (_: IOException) {
+    } catch (_: SecurityException) {
     }
   }
 

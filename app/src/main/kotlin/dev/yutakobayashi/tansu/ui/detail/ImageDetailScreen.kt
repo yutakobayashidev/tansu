@@ -159,22 +159,33 @@ internal fun ImageDetailScreen(
 
 @Composable
 private fun Loaded(state: ImageDetailUiState.Loaded, onDelete: (Uid) -> Unit, loadImage: CopiedImageLoader) {
-  var isFullScreen by rememberSaveable { mutableStateOf(false) }
+  // 全画面で出している面。表は 0、裏は 1。
+  var fullScreenSide by rememberSaveable { mutableStateOf<Int?>(null) }
+  val sides = listOfNotNull(state.file, state.backFile)
   // 削除を確かめている名刺。画面を回しても確認を続けられるよう、UID の文字列で覚える。
   var confirming by rememberSaveable { mutableStateOf<String?>(null) }
   Column(
     Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    CopiedImage(
-      state.file,
-      loadImage,
-      maxHeight = IMAGE_MAX_HEIGHT,
-      modifier =
-        Modifier.clip(RoundedCornerShape(8.dp))
-          .clickable(onClickLabel = stringResource(R.string.detail_view_full)) { isFullScreen = true }
-          .testTag(ImageDetailTestTags.IMAGE),
-    )
+    sides.forEachIndexed { side, file ->
+      // 両面の名刺（ADR 0014）では、表と裏を見出し付きで縦に並べる。
+      if (sides.size > 1) {
+        Text(
+          stringResource(if (side == 0) R.string.detail_front else R.string.detail_back),
+          style = MaterialTheme.typography.titleSmall,
+        )
+      }
+      CopiedImage(
+        file,
+        loadImage,
+        maxHeight = IMAGE_MAX_HEIGHT,
+        modifier =
+          Modifier.clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = stringResource(R.string.detail_view_full)) { fullScreenSide = side }
+            .testTag(if (side == 0) ImageDetailTestTags.IMAGE else ImageDetailTestTags.BACK_IMAGE),
+      )
+    }
     Text(
       stringResource(R.string.detail_cards, state.cards.size),
       style = MaterialTheme.typography.titleMedium,
@@ -189,7 +200,9 @@ private fun Loaded(state: ImageDetailUiState.Loaded, onDelete: (Uid) -> Unit, lo
       )
     }
   }
-  if (isFullScreen) FullScreenImage(state.file, loadImage, onDismiss = { isFullScreen = false })
+  fullScreenSide?.let(sides::getOrNull)?.let { file ->
+    FullScreenImage(file, loadImage, onDismiss = { fullScreenSide = null })
+  }
   val target = state.cards.firstOrNull { it.uid.toString() == confirming }
   if (target != null) {
     DeleteDialog(
@@ -318,6 +331,7 @@ object ImageDetailTestTags {
   const val BACK = "detail_back"
   const val SHARE = "detail_share"
   const val IMAGE = "detail_image"
+  const val BACK_IMAGE = "detail_back_image"
   const val FULL_SCREEN = "detail_full_screen"
   const val CARD_COUNT = "detail_card_count"
   const val MISSING = "detail_missing"
@@ -351,6 +365,19 @@ private fun ImageDetailScreenPreview() {
   TansuTheme {
     ImageDetailScreen(
       state = ImageDetailUiState.Loaded(File("preview"), PREVIEW_CARDS),
+      onBack = {},
+      onShare = {},
+      onDelete = {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ImageDetailScreenTwoSidedPreview() {
+  TansuTheme {
+    ImageDetailScreen(
+      state = ImageDetailUiState.Loaded(File("front"), PREVIEW_CARDS.take(1), backFile = File("back")),
       onBack = {},
       onShare = {},
       onDelete = {},

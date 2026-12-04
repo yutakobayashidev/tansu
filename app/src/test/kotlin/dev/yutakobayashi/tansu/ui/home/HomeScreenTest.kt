@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,6 +59,23 @@ class HomeScreenTest {
     complete = true
 
     composeTestRule.onNodeWithTag(HomeTestTags.SETTINGS_REQUIRED_NOTICE).assertDoesNotExist()
+  }
+
+  /** ADR 0014: 両面の名刺の表にだけ「両面」の印を出す。 */
+  @Test
+  fun twoSidedFrontIsMarked() {
+    val front = FolderImage("content://tree/document/front.jpg", "front.jpg", 2, 1, ImageProgress.Unprocessed, isTwoSided = true)
+    val single = FolderImage("content://tree/document/single.jpg", "single.jpg", 1, 1, ImageProgress.Unprocessed)
+    composeTestRule.setContent {
+      TansuTheme {
+        HomeScreen(isSettingsComplete = true, onOpenSettings = {}, folder = FolderUiState.Loaded("名刺", listOf(front, single)))
+      }
+    }
+
+    composeTestRule.onAllNodesWithTag(HomeTestTags.TWO_SIDED_BADGE, useUnmergedTree = true).assertCountEquals(1)
+    composeTestRule
+      .onNodeWithContentDescription("front.jpg、${string(R.string.progress_unprocessed)}、${string(R.string.home_two_sided)}")
+      .assertExists()
   }
 
   @Test

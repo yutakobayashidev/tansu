@@ -29,3 +29,10 @@ data class SourceImage(
   val contentHash: ContentHash,
   val copiedFile: CopiedFileRef,
 )
+
+/** 両面の名刺の表と裏の組（ADR 0014）。スキャナで 2 ページ撮ったときだけ作る。 */
+data class TwoSidedCard(val front: ContentHash, val back: ContentHash) {
+  init {
+    require(front != back) { "The front and back of a two-sided card must differ" }
+  }
+}

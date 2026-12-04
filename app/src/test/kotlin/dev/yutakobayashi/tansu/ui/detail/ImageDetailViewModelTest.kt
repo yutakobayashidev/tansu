@@ -3,6 +3,7 @@ package dev.yutakobayashi.tansu.ui.detail
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.pngBytes
+import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -92,6 +93,31 @@ class ImageDetailViewModelTest {
     assertEquals(listOf("山田 太郎", "佐藤 花子"), state.cards.map { it.fn.value })
     assertEquals(imageDirectory, state.file.parentFile)
     assertArrayEquals(IMAGE, state.file.readBytes())
+  }
+
+  /** ADR 0014: 両面の名刺は、表と裏の両方の複製を出す。 */
+  @Test
+  fun twoSidedCardShowsTheCopiesOfTheFrontAndTheBack() = runBlocking {
+    access.documents.clear()
+    val saved = folders.saveCapture(listOf(fakePage(IMAGE), fakePage(BACK)), java.time.LocalDateTime.of(2026, 12, 4, 12, 0))
+    val hash = folders.import(saved[0].uri).sourceImage
+    assertTrue(folders.importBack(hash))
+    cards.startAnalysis(hash)
+    val candidate = Candidate.fromRaw(hash, fn = "山田 太郎")
+    cards.recordReadResult(hash, listOf(candidate))
+    cards.completeReview(hash, listOf((candidate.confirm() as ConfirmationResult.Confirmed).card))
+
+    val state = viewModel(hash).awaitLoaded()
+
+    assertArrayEquals(IMAGE, state.file.readBytes())
+    assertArrayEquals(BACK, state.backFile!!.readBytes())
+  }
+
+  @Test
+  fun oneSidedImageHasNoBack() = runBlocking {
+    val hash = saveFromFolder("山田 太郎")
+
+    assertNull(viewModel(hash).awaitLoaded().backFile)
   }
 
   @Test
@@ -230,5 +256,6 @@ class ImageDetailViewModelTest {
     const val NAME = "card.png"
     const val DOCUMENT = "$TREE/document/$NAME"
     val IMAGE = pngBytes(40, 25)
+    val BACK = pngBytes(41, 25)
   }
 }

@@ -21,14 +21,14 @@ class ChatCompletionsAnalysisClient(
 ) {
   private val client = AnalysisHttp.client(baseClient, connectTimeoutMillis, callTimeoutMillis)
 
-  suspend fun analyze(credentials: AnalysisCredentials, image: AnalysisImage): AnalysisClientResult {
+  suspend fun analyze(credentials: AnalysisCredentials, images: List<AnalysisImage>): AnalysisClientResult {
     val request =
       Request.Builder()
         .url("${credentials.baseUrl}/chat/completions")
         .header("Authorization", "Bearer ${credentials.apiKey}")
         .header("Accept", "application/json")
         .singleAttempt()
-        .post(ChatCompletionsProtocol.requestBody(credentials.model, image).toRequestBody(AnalysisHttp.JSON))
+        .post(ChatCompletionsProtocol.requestBody(credentials.model, images).toRequestBody(AnalysisHttp.JSON))
         .build()
     return AnalysisHttp.execute(client.newCall(request), ::interpret)
   }

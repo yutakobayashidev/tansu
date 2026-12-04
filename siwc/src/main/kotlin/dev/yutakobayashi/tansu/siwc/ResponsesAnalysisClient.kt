@@ -31,14 +31,14 @@ class ResponsesAnalysisClient(
 ) {
   private val client = AnalysisHttp.client(baseClient, connectTimeoutMillis, callTimeoutMillis)
 
-  suspend fun analyze(accessToken: String, model: String, image: AnalysisImage): AnalysisClientResult {
+  suspend fun analyze(accessToken: String, model: String, images: List<AnalysisImage>): AnalysisClientResult {
     val request =
       Request.Builder()
         .url(endpoint)
         .header("Authorization", "Bearer $accessToken")
         .header("Accept", "text/event-stream")
         .singleAttempt()
-        .post(ResponsesProtocol.requestBody(model, image).toRequestBody(AnalysisHttp.JSON))
+        .post(ResponsesProtocol.requestBody(model, images).toRequestBody(AnalysisHttp.JSON))
         .build()
     return AnalysisHttp.execute(client.newCall(request), ::interpret)
   }

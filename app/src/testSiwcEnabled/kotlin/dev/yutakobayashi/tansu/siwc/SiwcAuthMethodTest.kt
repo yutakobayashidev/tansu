@@ -84,8 +84,8 @@ class SiwcAuthMethodTest {
     server.enqueue(Sse.response(Sse.responsesEvents(AnalysisFixture.NoCard.content)))
     server.enqueue(Sse.response(Sse.responsesEvents(AnalysisFixture.JapaneseSingle.content)))
 
-    assertEquals(AnalysisFixture.NoCard.result, client.analyze(image))
-    assertEquals(AnalysisFixture.JapaneseSingle.result, client.analyze(image))
+    assertEquals(AnalysisFixture.NoCard.result, client.analyze(listOf(image)))
+    assertEquals(AnalysisFixture.JapaneseSingle.result, client.analyze(listOf(image)))
 
     val first = server.takeRequest()
     val second = server.takeRequest()
@@ -105,7 +105,7 @@ class SiwcAuthMethodTest {
         AccessTokenResult.TemporarilyUnavailable to AnalysisFailure.Network,
       )
     for ((token, failure) in cases) {
-      val result = method(SiwcAuthState.SignedIn, RotatingTokens(ArrayDeque(listOf(token)))).analysisClient()!!.analyze(image)
+      val result = method(SiwcAuthState.SignedIn, RotatingTokens(ArrayDeque(listOf(token)))).analysisClient()!!.analyze(listOf(image))
 
       assertEquals(AnalysisClientResult.Failed(failure), result)
     }
@@ -166,7 +166,7 @@ class SiwcAuthMethodTest {
       rejected.clear()
       server.enqueue(row.response())
 
-      val result = signedIn("token-x").analysisClient()!!.analyze(image)
+      val result = signedIn("token-x").analysisClient()!!.analyze(listOf(image))
 
       val failure = (result as AnalysisClientResult.Failed).failure
       assertEquals(row.name, row.failure, failure)
@@ -183,7 +183,7 @@ class SiwcAuthMethodTest {
     val refreshFailed =
       method(SiwcAuthState.SignedIn, RotatingTokens(ArrayDeque(listOf(AccessTokenResult.ReauthRequired))))
         .analysisClient()!!
-        .analyze(image) as AnalysisClientResult.Failed
+        .analyze(listOf(image)) as AnalysisClientResult.Failed
 
     assertEquals(
       FailureGuidance(R.string.review_failed_reauthentication, opensSettings = true),

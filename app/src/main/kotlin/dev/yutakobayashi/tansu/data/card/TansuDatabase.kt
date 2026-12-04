@@ -17,8 +17,9 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     CandidateEntity::class,
     CardEntity::class,
     FolderImageHashEntity::class,
+    TwoSidedCardEntity::class,
   ],
-  version = 7,
+  version = 8,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
@@ -30,6 +31,8 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     AutoMigration(from = 5, to = 6),
     // 組織名の別表記（`org_alt`）の列を `NULL` 許容で足す（ADR 0012）。
     AutoMigration(from = 6, to = 7),
+    // 両面の名刺の表と裏の組（`two_sided_card`）の表を足す（ADR 0014）。既存の名刺画像はどれも片面として読める。
+    AutoMigration(from = 7, to = 8),
   ],
 )
 @TypeConverters(Converters::class)

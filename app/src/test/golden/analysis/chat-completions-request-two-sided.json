@@ -1,0 +1,174 @@
+{
+    "model": "model-a",
+    "messages": [
+        {
+            "role": "system",
+            "content": "You read business cards in a photo. Return one element in `cards` for every business card visible in the image, including cards that are partly visible. Copy text exactly as printed: do not translate, guess, complete or normalize values. Use null for a property that is not printed and an empty array when there is no number or email of that kind. If no business card is visible, return an empty `cards` array. Property names follow vCard 4.0. `fn` is the person's name as printed in the largest type on the card. `fn_alt` is the same person's name when it is also printed in a different script (for example kanji and Latin letters); use null if it is not. Copy both as printed: do not transliterate a name into another script or guess either value. `org` is the organization name as printed in the largest type, `org_alt` is the same organization's name when it is also printed in a different script or language (for example Japanese and English), otherwise null, and `org_unit` is the department or division printed with it; `title` is only the job title. `tel_cell` holds phone numbers labelled as mobile (for example Mobile, Cell, M, 携帯), `fax` holds numbers labelled as fax (for example FAX, F), and `tel` holds every other phone number. Decide the kind only from a printed label and copy each number without it. `url` holds every website address printed. `social` holds social media accounts: `value` is the handle or profile URL as printed, and `service` is the service name (for example X, Instagram, LinkedIn, GitHub) when its name or logo is printed next to it, otherwise null. Put a social media profile URL in `social`, not in `url`. The images are the front and the back of the same business card, in that order. Treat them as one card: combine what is printed about the same person on either side into one element of `cards`, and do not return a separate element for the back."
+        },
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": "data:image/png;base64,iVBORwABAgM="
+                    }
+                },
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": "data:image/jpeg;base64,/9j/BAUG"
+                    }
+                }
+            ]
+        }
+    ],
+    "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "business_cards",
+            "strict": true,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "cards": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "fn": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "fn_alt": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "n": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "org": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "org_alt": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "org_unit": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "title": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "tel": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "tel_cell": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "fax": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "email": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "adr": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "url": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "social": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "service": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "value": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "service",
+                                            "value"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "note": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "fn",
+                                "fn_alt",
+                                "n",
+                                "org",
+                                "org_alt",
+                                "org_unit",
+                                "title",
+                                "tel",
+                                "tel_cell",
+                                "fax",
+                                "email",
+                                "adr",
+                                "url",
+                                "social",
+                                "note"
+                            ],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": [
+                    "cards"
+                ],
+                "additionalProperties": false
+            }
+        }
+    }
+}

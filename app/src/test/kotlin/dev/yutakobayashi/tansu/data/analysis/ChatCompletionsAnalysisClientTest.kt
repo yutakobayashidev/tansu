@@ -36,7 +36,7 @@ class ChatCompletionsAnalysisClientTest {
   private fun credentials(target: MockWebServer = server) =
     AnalysisCredentials(target.url("/v1").toString().trimEnd('/'), "model-a", "sk-secret")
 
-  private suspend fun analyze() = client.analyze(credentials(), AnalysisImage(IMAGE, "image/png"))
+  private suspend fun analyze() = client.analyze(credentials(), listOf(AnalysisImage(IMAGE, "image/png")))
 
   @Test
   fun analyze_sendsOneChatCompletionsRequestWithTheImageBytes() = runTest {
@@ -63,9 +63,38 @@ class ChatCompletionsAnalysisClientTest {
   @Test
   fun requestBody_matchesTheGolden() {
     // 指示文・スキーマ・画像の埋め込み方を変えたら、ゴールデンの差分で確認する。
-    val body = ChatCompletionsProtocol.requestBody("model-a", AnalysisImage(IMAGE, "image/png"))
+    val body = ChatCompletionsProtocol.requestBody("model-a", listOf(AnalysisImage(IMAGE, "image/png")))
 
     Golden.assertMatches("analysis/chat-completions-request.json", prettyJson.encodeToString(Json.parseToJsonElement(body)) + "\n")
+  }
+
+  @Test
+  fun analyze_sendsTheFrontAndBackInOneRequest() = runTest {
+    // ADR 0014: 表と裏の 2 枚を 1 回の要求で、表・裏の順に送る。
+    server.enqueue(MockResponse().setBody(chatCompletionBody(CARDS_JSON)))
+
+    client.analyze(credentials(), listOf(AnalysisImage(IMAGE, "image/png"), AnalysisImage(BACK, "image/jpeg")))
+
+    assertEquals(1, server.requestCount)
+    val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+    val messages = body["messages"]!!.jsonArray
+    assertEquals(CardReading.instructions(2), messages.first().jsonObject["content"]!!.jsonPrimitive.content)
+    val urls = messages.last().jsonObject["content"]!!.jsonArray.map { it.jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content }
+    assertEquals(
+      listOf(
+        "data:image/png;base64," + Base64.getEncoder().encodeToString(IMAGE),
+        "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(BACK),
+      ),
+      urls,
+    )
+  }
+
+  @Test
+  fun requestBody_forTwoSidedCardMatchesTheGolden() {
+    val body =
+      ChatCompletionsProtocol.requestBody("model-a", listOf(AnalysisImage(IMAGE, "image/png"), AnalysisImage(BACK, "image/jpeg")))
+
+    Golden.assertMatches("analysis/chat-completions-request-two-sided.json", prettyJson.encodeToString(Json.parseToJsonElement(body)) + "\n")
   }
 
   @Test
@@ -90,7 +119,7 @@ class ChatCompletionsAnalysisClientTest {
         other.enqueue(MockResponse().setResponseCode(status).setHeader("Location", other.url("/elsewhere")))
         other.enqueue(MockResponse().setBody(chatCompletionBody(CARDS_JSON)))
 
-        val result = client.analyze(credentials(other), AnalysisImage(IMAGE, "image/png"))
+        val result = client.analyze(credentials(other), listOf(AnalysisImage(IMAGE, "image/png")))
 
         assertEquals("HTTP $status", AnalysisClientResult.Failed(failure), result)
         assertEquals("HTTP $status must be sent once", 1, other.requestCount)
@@ -139,7 +168,7 @@ class ChatCompletionsAnalysisClientTest {
     val credentials = credentials()
     server.shutdown()
 
-    val result = client.analyze(credentials, AnalysisImage(IMAGE, "image/png"))
+    val result = client.analyze(credentials, listOf(AnalysisImage(IMAGE, "image/png")))
 
     assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Network), result)
   }
@@ -148,6 +177,7 @@ class ChatCompletionsAnalysisClientTest {
     val prettyJson = Json { prettyPrint = true }
 
     val IMAGE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, 1, 2, 3)
+    val BACK = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 4, 5, 6)
 
     const val CARDS_JSON =
       """{"cards":[{"fn":"山田 太郎","fn_alt":"Taro Yamada","n":"山田;太郎;;;","org":"Example 株式会社","org_alt":null,"org_unit":null,""" +

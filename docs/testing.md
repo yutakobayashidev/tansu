@@ -146,6 +146,17 @@ Maestro flows:
    android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/qr-overlay.yaml
    ```
 
+   The two-sided flow (ADR 0014) pushes a fictional card as `front.jpg` and
+   `back.jpg`. The development AVD cannot run the document scanner, so the
+   flow records the pair with the debug seed link (`seed?name=…&back=…`)
+   instead of capturing it. It checks that the folder grid marks the front
+   「両面」 and hides the back, and that the image detail shows both sides:
+
+   ```bash
+   .maestro/setup-two-sided.sh emulator-5554
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/two-sided.yaml
+   ```
+
    The import flow (AC14, AC19) runs the whole path in one flow: API key
    settings, folder selection, analysis, save, and vCard sharing. It uses the
    same setup, analyzes `card-c.jpg`, and saves three screenshots to the

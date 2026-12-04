@@ -12,7 +12,11 @@ import kotlinx.coroutines.CompletableDeferred
  * 結果を積まずに呼ぶとテストを失敗させる。リクエスト数を数えるテストで、想定外の呼び出しを見逃さないため。
  */
 class FakeAnalysisClient : AnalysisClient {
-  data class Call(val image: AnalysisImage)
+  /** [images] は 1 回の要求に載せた画像。両面の名刺なら表と裏の順。 */
+  data class Call(val images: List<AnalysisImage>) {
+    /** 1 枚だけ送った呼び出しの画像。 */
+    val image: AnalysisImage get() = images.single()
+  }
 
   private val responses = ArrayDeque<suspend () -> AnalysisClientResult>()
   private val recorded = mutableListOf<Call>()
@@ -47,10 +51,10 @@ class FakeAnalysisClient : AnalysisClient {
     return this
   }
 
-  override suspend fun analyze(image: AnalysisImage): AnalysisClientResult {
+  override suspend fun analyze(images: List<AnalysisImage>): AnalysisClientResult {
     val answer =
       synchronized(this) {
-        recorded += Call(image)
+        recorded += Call(images)
         responses.removeFirstOrNull()
       } ?: throw AssertionError("FakeAnalysisClient was called $callCount times but no response was queued")
     return answer()

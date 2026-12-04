@@ -13,6 +13,7 @@ import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import dev.yutakobayashi.tansu.domain.Uid
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.Golden
@@ -103,6 +104,24 @@ class CardExporterTest {
     assertEquals(2, repository.savedCards().single().readCandidateCount)
   }
 
+  /** ADR 0014: 両面の名刺の `PHOTO` は表から作り、裏は使わない。 */
+  @Test
+  fun photoOfTwoSidedCardIsMadeFromTheFront() = runTest {
+    val front = ContentHash(sha256(IMAGE_A))
+    repository.recordTwoSided(TwoSidedCard(front, ContentHash(sha256(BACK))))
+    val image = seedAnalysis(IMAGE_A, AnalysisFixture.JapaneseSingle.cards)
+    repository.importBack(image, ByteArrayInputStream(BACK))
+    repository.completeReview(image, listOf(confirm(image, 1)))
+
+    val text = String(exportBytes(ExportFormat.VCard), Charsets.UTF_8).replace("\r\n ", "")
+
+    val photo = Regex("^PHOTO:data:image/jpeg;base64,([^\r\n]+)", RegexOption.MULTILINE).find(text)!!.groupValues[1]
+    // FakeCodec は元のバイト列を末尾に残すので、どちらの面から作ったかが分かる。
+    val decoded = String(java.util.Base64.getDecoder().decode(photo), Charsets.UTF_8)
+    assertTrue(decoded.endsWith(String(IMAGE_A, Charsets.UTF_8)))
+    assertFalse(decoded.contains(String(BACK, Charsets.UTF_8)))
+  }
+
   /** AC12・AC23: 書き出し直すと `UID` と `PHOTO` を含め同じバイト列になる。 */
   @Test
   fun reexportProducesIdenticalBytes() = runTest {
@@ -188,5 +207,9 @@ class CardExporterTest {
     val IMAGE_A = "image A: one card".toByteArray()
     val IMAGE_B = "image B: three cards".toByteArray()
     val IMAGE_C = "image C: two candidates".toByteArray()
+    val BACK = "image A: the back".toByteArray()
+
+    fun sha256(bytes: ByteArray): String =
+      java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
   }
 }

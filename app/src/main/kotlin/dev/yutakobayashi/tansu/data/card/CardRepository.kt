@@ -13,8 +13,10 @@ import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import dev.yutakobayashi.tansu.domain.SavedCard
 import dev.yutakobayashi.tansu.domain.SourceImage
+import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import dev.yutakobayashi.tansu.domain.Uid
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +28,7 @@ import kotlinx.coroutines.withContext
  * 名刺画像の取り込みから、解析の状態遷移、名刺の確定までを保存する。
  *
  * 名刺画像の複製は、参照する名刺が 0 件になった時点（レビューを終えたとき、または名刺を削除したとき）で消す。
- * 複製から作った共有用の写しも同時に消す。
+ * 複製から作った共有用の写しも同時に消す。両面の名刺（ADR 0014）では、表の複製を消すときに裏の複製も消す。
  * ファイルの書き込みと削除が食い違わないよう、変更はすべて直列に実行する。
  */
 class CardRepository(
@@ -50,6 +52,55 @@ class CardRepository(
       dao.insertAnalysis(AnalysisEntity(image.contentHash.value, NOT_ANALYZED))
       loadAnalysis(image.contentHash)
     }
+  }
+
+  /**
+   * 両面の名刺の表と裏の組を記録する（ADR 0014）。撮影した画像をフォルダに保存した時点で呼ぶ。
+   *
+   * 同じ表の組が既にあれば、新しい裏で置き換える。
+   */
+  suspend fun recordTwoSided(card: TwoSidedCard): Unit = write {
+    dao.insertTwoSided(TwoSidedCardEntity(card.front.value, card.back.value))
+  }
+
+  /** 表か裏が [hashes] のいずれかである組。 */
+  suspend fun twoSided(hashes: Collection<ContentHash>): List<TwoSidedCard> = withContext(ioDispatcher) {
+    hashes
+      .map { it.value }
+      .distinct()
+      .chunked(QUERY_CHUNK / 2)
+      .flatMap { dao.twoSided(it) }
+      .distinct()
+      .map { TwoSidedCard(ContentHash(it.frontImage), ContentHash(it.backImage)) }
+  }
+
+  /** [front] が両面の名刺の表なら、裏の内容ハッシュを返す。 */
+  suspend fun backOf(front: ContentHash): ContentHash? = withContext(ioDispatcher) {
+    dao.backOf(front.value)?.let(::ContentHash)
+  }
+
+  /**
+   * 両面の名刺の表 [front] について、取り込み済みの裏の名刺画像を返す。片面か、裏をまだ取り込んでいなければ `null`。
+   */
+  suspend fun backImage(front: ContentHash): SourceImage? = withContext(ioDispatcher) {
+    dao.backOf(front.value)?.let { dao.sourceImage(it) }?.toDomain()
+  }
+
+  /**
+   * 両面の名刺の表 [front] の裏を取り込む。[input] は読み切って閉じる。
+   *
+   * 裏は表と一緒に解析するので、裏だけの解析は作らない。取り込んだ内容が記録した裏と違えば
+   * （読む間にファイルが変わったなど）、取り込まずに [IOException] を投げる。
+   */
+  suspend fun importBack(front: ContentHash, input: InputStream): SourceImage = write {
+    val back = checkNotNull(dao.backOf(front.value)) { "$front is not the front of a two-sided card" }
+    val image = files.copy(input)
+    if (image.contentHash.value != back) {
+      if (dao.sourceImage(image.contentHash.value) == null) files.delete(image.copiedFile)
+      throw IOException("The back of $front has changed")
+    }
+    dao.insertSourceImage(image.toEntity())
+    image
   }
 
   suspend fun analysis(sourceImage: ContentHash): Analysis? = withContext(ioDispatcher) {
@@ -124,15 +175,19 @@ class CardRepository(
       dao.insertCards(cards.map { it.toEntity(sourceImage) })
       discardIfUnreferenced(sourceImage)
     }
-    discarded?.let { deleteFiles(it) }
-    if (discarded == null) ReviewOutcome.CardsSaved else ReviewOutcome.SourceImageDiscarded
+    discarded.forEach(::deleteFiles)
+    if (discarded.isEmpty()) ReviewOutcome.CardsSaved else ReviewOutcome.SourceImageDiscarded
   }
 
   /** 名刺が 1 件以上残っている名刺画像と、その名刺。最後に名刺を保存した画像から並べる。 */
   suspend fun savedImages(): List<SavedImage> = withContext(ioDispatcher) {
     database.withTransaction {
       dao.sourceImagesWithCards().map { image ->
-        SavedImage(image.toDomain(), dao.cards(image.contentHash).map { it.toDomain() })
+        SavedImage(
+          image.toDomain(),
+          dao.cards(image.contentHash).map { it.toDomain() },
+          back = dao.backOf(image.contentHash)?.let { dao.sourceImage(it) }?.toDomain(),
+        )
       }
     }
   }
@@ -150,8 +205,8 @@ class CardRepository(
       }
       discardIfUnreferenced(sourceImage)
     }
-    discarded?.let { deleteFiles(it) }
-    if (discarded == null) CardDeletionOutcome.CardsRemain else CardDeletionOutcome.SourceImageDiscarded
+    discarded.forEach(::deleteFiles)
+    if (discarded.isEmpty()) CardDeletionOutcome.CardsRemain else CardDeletionOutcome.SourceImageDiscarded
   }
 
   /**
@@ -166,14 +221,30 @@ class CardRepository(
 
   /**
    * 名刺画像を参照する名刺が 0 件なら、名刺画像の行を消し（解析と候補も連鎖して消える）、消した名刺画像を返す。
+   * 両面の名刺の表なら、ほかから参照されていない裏の名刺画像も消して一緒に返す。何も消さなければ空を返す。
    *
    * 複製のファイルは、呼び出し側がトランザクションをコミットしてから消す。巻き戻ったときに、
-   * 行が残っているのにファイルだけが無い状態を作らないためである。
+   * 行が残っているのにファイルだけが無い状態を作らないためである。表と裏の組の記録は消さない。
    */
-  private suspend fun discardIfUnreferenced(sourceImage: ContentHash): SourceImage? {
-    if (dao.cardCount(sourceImage.value) != 0) return null
+  private suspend fun discardIfUnreferenced(sourceImage: ContentHash): List<SourceImage> {
+    if (dao.cardCount(sourceImage.value) != 0) return emptyList()
     val image = checkNotNull(dao.sourceImage(sourceImage.value)).toDomain()
     dao.deleteSourceImage(sourceImage.value)
+    val back = dao.backOf(sourceImage.value)?.let { discardBackIfUnreferenced(it, sourceImage.value) }
+    return listOfNotNull(image, back)
+  }
+
+  /**
+   * 表 [front] を消した後で、裏 [back] の名刺画像がどこからも参照されていなければ消して返す。
+   *
+   * 同じ内容の画像が別に取り込まれて解析や名刺を持つ場合と、別の表の裏でもある場合は残す。
+   */
+  private suspend fun discardBackIfUnreferenced(back: String, front: String): SourceImage? {
+    val image = dao.sourceImage(back)?.toDomain() ?: return null
+    val referenced =
+      dao.analysis(back) != null || dao.cardCount(back) != 0 || dao.otherFrontsWithBack(back, front) != 0
+    if (referenced) return null
+    dao.deleteSourceImage(back)
     return image
   }
 
@@ -230,5 +301,9 @@ enum class CardDeletionOutcome {
   SourceImageDiscarded,
 }
 
-/** 名刺を 1 件以上保存した名刺画像と、そこから保存した名刺。[cards] は保存した順。 */
-data class SavedImage(val image: SourceImage, val cards: List<Card>)
+/**
+ * 名刺を 1 件以上保存した名刺画像と、そこから保存した名刺。[cards] は保存した順。
+ *
+ * [back] は両面の名刺（ADR 0014）の裏の名刺画像で、片面なら `null`。[image] が表になる。
+ */
+data class SavedImage(val image: SourceImage, val cards: List<Card>, val back: SourceImage? = null)

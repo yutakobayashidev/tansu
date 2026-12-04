@@ -26,11 +26,17 @@ sealed interface ImageDetailUiState {
   data object Missing : ImageDetailUiState
 
   /**
-   * @property file アプリ内の複製。フォルダの原本ではない。
+   * @property file アプリ内の複製。フォルダの原本ではない。両面の名刺なら表。
+   * @property backFile 両面の名刺（ADR 0014）の裏の複製。片面なら `null`。
    * @property cards この名刺画像から保存した名刺。保存した順。
    * @property isDeleting 削除の途中。終わるまで他の削除と共有を受け付けない。
    */
-  data class Loaded(val file: File, val cards: List<Card>, val isDeleting: Boolean = false) : ImageDetailUiState
+  data class Loaded(
+    val file: File,
+    val cards: List<Card>,
+    val isDeleting: Boolean = false,
+    val backFile: File? = null,
+  ) : ImageDetailUiState
 
   /** 最後の名刺を削除し、名刺画像の複製も削除した。画面を閉じる。 */
   data object Discarded : ImageDetailUiState
@@ -107,6 +113,7 @@ class ImageDetailViewModel(
     val image = cards.sourceImage(sourceImage) ?: return ImageDetailUiState.Missing
     val saved = cards.cards(sourceImage)
     if (saved.isEmpty()) return ImageDetailUiState.Missing
-    return ImageDetailUiState.Loaded(cards.file(image), saved)
+    val back = cards.backImage(sourceImage)
+    return ImageDetailUiState.Loaded(cards.file(image), saved, backFile = back?.let(cards::file))
   }
 }

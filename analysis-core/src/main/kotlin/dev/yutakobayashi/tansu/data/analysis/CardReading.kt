@@ -69,6 +69,24 @@ object CardReading {
       "LinkedIn, GitHub) when its name or logo is printed next to it, otherwise null. Put a social media " +
       "profile URL in `social`, not in `url`."
 
+  /**
+   * 2 枚の画像を送るときに [INSTRUCTIONS] へ足す文（ADR 0014）。2 枚は同じ名刺の表と裏で、同じ人の情報は
+   * 1 件の候補にまとめるよう伝える。
+   */
+  const val TWO_SIDED_INSTRUCTIONS =
+    " The images are the front and the back of the same business card, in that order. Treat them as one " +
+      "card: combine what is printed about the same person on either side into one element of `cards`, " +
+      "and do not return a separate element for the back."
+
+  /** 送る画像の枚数に合わせた指示文。表と裏の 2 枚なら [TWO_SIDED_INSTRUCTIONS] を足す。 */
+  fun instructions(imageCount: Int): String {
+    require(imageCount in 1..MAX_IMAGES) { "A request carries one image or the front and back of one card" }
+    return if (imageCount == 1) INSTRUCTIONS else INSTRUCTIONS + TWO_SIDED_INSTRUCTIONS
+  }
+
+  /** 1 回の要求に載せる画像の上限。両面の名刺の表と裏。 */
+  const val MAX_IMAGES = 2
+
   /** `json_schema` の厳格モードに合わせ、未知のキーや欠けたキーを応答不正として扱う。 */
   private val payloadJson = Json { ignoreUnknownKeys = false }
 

@@ -24,7 +24,7 @@ class AnalysisFixtureTest {
     for ((index, fixture) in AnalysisFixture.entries.withIndex()) {
       api.enqueue(fixture)
 
-      val result = client.analyze(api.credentials, image)
+      val result = client.analyze(api.credentials, listOf(image))
 
       assertEquals(fixture.name, AnalysisClientResult.Read(fixture.cards), result)
       assertEquals(fixture.name, fixture.expectedCards, fixture.cards.size)
