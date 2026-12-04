@@ -11,10 +11,10 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
  * - 値の無い項目は空のセルにする
  */
 internal object CsvWriter {
-  /** 列名と並び順は公開契約として固定する（ADR 0004・ADR 0008・ADR 0010・ADR 0011）。 */
+  /** 列名と並び順は公開契約として固定する（ADR 0004・ADR 0008・ADR 0010・ADR 0011・ADR 0012）。 */
   val HEADER =
     listOf(
-      "uid", "fn", "fn_alt", "n", "org", "org_unit", "title", "tel", "tel_cell", "fax", "email", "adr", "url", "social",
+      "uid", "fn", "fn_alt", "n", "org", "org_alt", "org_unit", "title", "tel", "tel_cell", "fax", "email", "adr", "url", "social",
       "note", "photo_sha256",
     )
 
@@ -37,6 +37,7 @@ internal object CsvWriter {
       details.fnAlt.orEmpty(),
       details.n.orEmpty(),
       details.org.orEmpty(),
+      details.orgAlt.orEmpty(),
       details.orgUnit.orEmpty(),
       details.title.orEmpty(),
       details.tel.joinToString(MULTI_VALUE_SEPARATOR) { it.value },

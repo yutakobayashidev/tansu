@@ -41,7 +41,13 @@ internal object VCardWriter {
     details.n?.let { add("N:${structured(it, N_COMPONENTS)}") }
     // 部署は `ORG` の 2 つ目の要素（組織の単位）にする（RFC 6350 6.6.4、ADR 0010）。
     if (details.org != null || details.orgUnit != null) {
-      add("ORG:" + listOfNotNull(details.org?.let(::text).orEmpty(), details.orgUnit?.let(::text)).joinToString(";"))
+      val org = "ORG" + (if (details.orgAlt != null) ";ALTID=1" else "") + ":" +
+        listOfNotNull(details.org?.let(::text).orEmpty(), details.orgUnit?.let(::text)).joinToString(";")
+      add(org)
+      // 別表記の組織名は、氏名（ADR 0008）と同じく同じ `ALTID` の 2 つ目の `ORG` にする。部署の別表記は持たない。
+      details.orgAlt?.let { add("ORG;ALTID=1:${text(it)}") }
+    } else {
+      details.orgAlt?.let { add("ORG:${text(it)}") }
     }
     details.title?.let { add("TITLE:${text(it)}") }
     // 名刺の番号は仕事用なので `work` を付ける。携帯と FAX は印字された表示から分けた（RFC 6350 6.4.1、ADR 0010）。
@@ -51,8 +57,11 @@ internal object VCardWriter {
     details.email.forEach { add("EMAIL:${text(it)}") }
     // 住所は区切りの無い 1 つの文字列で持つため、番地（3 番目の要素）にまとめて入れる。
     details.adr?.let { add("ADR:;;${text(it)};;;;") }
-    details.url.forEach { add("URL:${uri(it.value)}") }
+    // `URL` の値は URI でなければならない（RFC 6350 6.7.8）。URI にできない印字は `NOTE` に残す（ADR 0012）。
+    val unlinkedUrls = mutableListOf<PropertyValue>()
+    details.url.forEach { printed -> WebLinks.website(printed.value)?.let { add("URL:$it") } ?: unlinkedUrls.add(printed) }
     details.note?.let { add("NOTE:${text(it)}") }
+    unlinkedUrls.forEach { add("NOTE:${text(it)}") }
     details.social.forEach { addSocialProfile(it) }
     export.photo?.let { add("PHOTO:data:image/jpeg;base64,${Base64.getEncoder().encodeToString(it)}") }
     add("END:VCARD")
@@ -73,8 +82,8 @@ internal object VCardWriter {
     val derived = SocialProfileLinks.derivedUrl(profile)
     when {
       printed != null -> {
-        add("SOCIALPROFILE$service:${uri(printed)}")
-        add("URL:${uri(printed)}")
+        add("SOCIALPROFILE$service:$printed")
+        add("URL:$printed")
       }
       profile.service != null -> {
         add("SOCIALPROFILE$service;VALUE=text:${text(profile.value)}")

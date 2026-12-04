@@ -30,7 +30,7 @@ class CsvWriterTest {
 
     assertEquals(
       "urn:uuid:00000000-0000-4000-8000-000000000003,高橋 次郎,,高橋;次郎;;;," +
-        "\"合同会社 \"\"テスト, 研究所\"\"\n第二開発部\",,\"主任研究員, \"\"R&D\"\"\"," +
+        "\"合同会社 \"\"テスト, 研究所\"\"\n第二開発部\",,,\"主任研究員, \"\"R&D\"\"\"," +
         "045-000-0000,,,jiro.takahashi@example.org,,,,\"1行目\r\n2行目\"," + "c".repeat(64) + "\r\n",
       text.substring(
         text.indexOf("urn:uuid:00000000-0000-4000-8000-000000000003"),
@@ -46,9 +46,9 @@ class CsvWriterTest {
 
     assertEquals(
       HEADER +
-        "urn:uuid:00000000-0000-4000-8000-000000000001,山田 太郎,,山田;太郎;;;,株式会社サンプル商事,営業部,部長," +
+        "urn:uuid:00000000-0000-4000-8000-000000000001,山田 太郎,,山田;太郎;;;,株式会社サンプル商事,\"Sample Trading Co., Ltd.\",営業部,部長," +
         "03-0000-0000,090-0000-0000,03-0000-0001,taro.yamada@example.co.jp," +
-        "〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F,https://www.example.co.jp/,X=@taro_sample;@taro@social.example,," + "a".repeat(64) + "\r\n",
+        "〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F,https://www.example.co.jp/;www.example.jp/recruit,X=@taro_sample;@taro@social.example,," + "a".repeat(64) + "\r\n",
       text,
     )
   }
@@ -69,7 +69,7 @@ class CsvWriterTest {
 
     assertEquals(
       HEADER +
-        "urn:uuid:00000000-0000-4000-8000-000000000001,見本 花子,,,,,," +
+        "urn:uuid:00000000-0000-4000-8000-000000000001,見本 花子,,,,,,," +
         "03-0000-0000;03-0000-0002,090-0000-0000;080-0000-0000,,,,,,," + "a".repeat(64) + "\r\n",
       text,
     )
@@ -82,7 +82,7 @@ class CsvWriterTest {
 
     assertEquals(
       HEADER +
-        "urn:uuid:00000000-0000-4000-8000-000000000004,検証 花子,Hanako Kensho,検証;花子;;;,株式会社見本システムズ,," +
+        "urn:uuid:00000000-0000-4000-8000-000000000004,検証 花子,Hanako Kensho,検証;花子;;;,株式会社見本システムズ,,," +
         "開発部 主任,06-0000-0000,,,hanako.kensho@example.jp,,,,," + "d".repeat(64) + "\r\n",
       text,
     )
@@ -95,7 +95,7 @@ class CsvWriterTest {
 
     assertEquals(
       HEADER +
-        "urn:uuid:00000000-0000-4000-8000-000000000001,見本 花子,,,,,,,,,,,,,," + "a".repeat(64) + "\r\n",
+        "urn:uuid:00000000-0000-4000-8000-000000000001,見本 花子,,,,,,,,,,,,,,," + "a".repeat(64) + "\r\n",
       text,
     )
   }
@@ -109,7 +109,7 @@ class CsvWriterTest {
   }
 
   private companion object {
-    const val HEADER = "uid,fn,fn_alt,n,org,org_unit,title,tel,tel_cell,fax,email,adr,url,social,note,photo_sha256\r\n"
+    const val HEADER = "uid,fn,fn_alt,n,org,org_alt,org_unit,title,tel,tel_cell,fax,email,adr,url,social,note,photo_sha256\r\n"
   }
 
   /** AC12: 同じ名刺を書き出し直すと同じバイト列になる。 */

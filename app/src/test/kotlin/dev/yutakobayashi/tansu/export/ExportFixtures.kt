@@ -23,6 +23,7 @@ internal object ExportFixtures {
           fnAlt = read.fnAlt,
           n = read.n,
           org = read.org,
+          orgAlt = read.orgAlt,
           orgUnit = read.orgUnit,
           title = read.title,
           tel = read.tel,

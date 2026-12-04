@@ -6,6 +6,7 @@ package dev.yutakobayashi.tansu.domain
  * 各項目は [PropertyValue] なので空の値を持たない。電話番号と `EMAIL` は複数保持できる。
  *
  * @property fnAlt 同じ人物の氏名が `FN` と別の文字（漢字とローマ字など）でも印字されているときの、その表記（ADR 0008）。
+ * @property orgAlt 同じ組織の名前が別の文字・言語（日本語と英語など）でも印字されているときの、その表記（ADR 0012）。
  * @property orgUnit 部署名。vCard では `ORG` の 2 つ目の要素になる（ADR 0010）。
  * @property tel 携帯・FAX と示されていない電話番号。vCard では `TEL;TYPE=work,voice`（ADR 0010）。
  * @property telCell 携帯と示された電話番号。vCard では `TEL;TYPE=cell`。
@@ -17,6 +18,7 @@ data class CardDetails(
   val fnAlt: PropertyValue? = null,
   val n: PropertyValue? = null,
   val org: PropertyValue? = null,
+  val orgAlt: PropertyValue? = null,
   val orgUnit: PropertyValue? = null,
   val title: PropertyValue? = null,
   val tel: List<PropertyValue> = emptyList(),
@@ -36,6 +38,7 @@ data class CardDetails(
       fnAlt: String? = null,
       n: String? = null,
       org: String? = null,
+      orgAlt: String? = null,
       orgUnit: String? = null,
       title: String? = null,
       tel: List<String?> = emptyList(),
@@ -50,6 +53,7 @@ data class CardDetails(
       fnAlt = PropertyValue.of(fnAlt),
       n = PropertyValue.of(n),
       org = PropertyValue.of(org),
+      orgAlt = PropertyValue.of(orgAlt),
       orgUnit = PropertyValue.of(orgUnit),
       title = PropertyValue.of(title),
       tel = PropertyValue.listOf(tel),

@@ -5,6 +5,7 @@
       "fn_alt": null,
       "n": "山田;太郎;;;",
       "org": "株式会社サンプル商事",
+      "org_alt": "Sample Trading Co., Ltd.",
       "org_unit": "営業部",
       "title": "部長",
       "tel": ["03-0000-0000"],
@@ -12,7 +13,7 @@
       "fax": ["03-0000-0001"],
       "email": ["taro.yamada@example.co.jp"],
       "adr": "〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F",
-      "url": ["https://www.example.co.jp/"],
+      "url": ["https://www.example.co.jp/", "www.example.jp/recruit"],
       "social": [{"service": "X", "value": "@taro_sample"}, {"service": null, "value": "@taro@social.example"}],
       "note": null
     }

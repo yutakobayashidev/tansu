@@ -93,7 +93,7 @@ class VCardWriterTest {
 
     assertEquals(1, text.lines().count { it.startsWith("FN") })
     assertTrue(text.contains("\r\nFN:山田 太郎\r\n"))
-    assertFalse(text.contains("ALTID"))
+    assertFalse(text.lines().any { it.startsWith("FN;ALTID") })
   }
 
   /** AC11: 値の無い項目はプロパティを 1 行も出さない。 */

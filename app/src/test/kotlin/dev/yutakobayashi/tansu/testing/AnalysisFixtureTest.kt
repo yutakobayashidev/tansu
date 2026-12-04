@@ -88,6 +88,7 @@ class AnalysisFixtureTest {
         fnAlt = card.fnAlt,
         n = card.n,
         org = card.org,
+        orgAlt = card.orgAlt,
         orgUnit = card.orgUnit,
         title = card.title,
         tel = card.tel,

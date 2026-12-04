@@ -94,6 +94,7 @@ internal data class CardEntity(
  *
  * [fnAlt] はバージョン 4 で加えた列で、それより前に保存した行では `NULL` になる。
  * [orgUnit]・[telCell]・[fax] はバージョン 5 で加えた列（ADR 0010）。それより前の行では `NULL` と空の配列になる。
+ * [orgAlt] はバージョン 7 で加えた列（ADR 0012）。
  * [urls]・[social] はバージョン 6 で加えた列（ADR 0011）。URL を 1 つだけ持っていた [legacyUrl]（`url` 列）は
  * 読むだけにし、新しい行では `NULL` を書く。
  */
@@ -101,6 +102,7 @@ internal data class DetailsColumns(
   @ColumnInfo(name = "fn_alt") val fnAlt: String?,
   val n: String?,
   val org: String?,
+  @ColumnInfo(name = "org_alt") val orgAlt: String?,
   @ColumnInfo(name = "org_unit") val orgUnit: String?,
   val title: String?,
   val tel: List<String>,

@@ -186,7 +186,7 @@ class AnalysisRunnerTest {
     val IMAGE = pngBytes(40, 25)
 
     const val CARD_JSON =
-      """{"cards":[{"fn":"山田 太郎","fn_alt":null,"n":null,"org":null,"org_unit":null,"title":null,"tel":[],""" +
+      """{"cards":[{"fn":"山田 太郎","fn_alt":null,"n":null,"org":null,"org_alt":null,"org_unit":null,"title":null,"tel":[],""" +
         """"tel_cell":[],"fax":[],"email":[],""" +
         """"adr":null,"url":[],"social":[],"note":" "}]}"""
   }

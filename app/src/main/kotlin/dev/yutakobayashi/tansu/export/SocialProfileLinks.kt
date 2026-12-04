@@ -27,13 +27,13 @@ internal object SocialProfileLinks {
       "facebook" to { h -> "https://www.facebook.com/$h" },
     )
 
-  /** [profile] の値がすでに URL なら、その URL。 */
-  fun printedUrl(profile: SocialProfile): String? = profile.value.value.trim().takeIf(::isWebUrl)
+  /** [profile] の値が URL なら、RFC 3986 の URI にしたもの（[WebLinks.socialProfile]）。 */
+  fun printedUrl(profile: SocialProfile): String? = WebLinks.socialProfile(profile.value.value)
 
   /** ハンドルから組み立てた URL。組み立てられなければ `null`。値がすでに URL なら `null`。 */
   fun derivedUrl(profile: SocialProfile): String? {
     val value = profile.value.value.trim()
-    if (isWebUrl(value)) return null
+    if (printedUrl(profile) != null) return null
     FEDIVERSE.matchEntire(value)?.let { match ->
       val (user, host) = match.destructured
       return "https://$host/@$user"
@@ -42,7 +42,4 @@ internal object SocialProfileLinks {
     val handle = value.removePrefix("@")
     return if (HANDLE.matches(handle)) rule(handle) else null
   }
-
-  private fun isWebUrl(value: String): Boolean =
-    value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true)
 }

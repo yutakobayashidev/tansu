@@ -85,6 +85,7 @@ class FakeAnalysisActivity : ComponentActivity() {
         fnAlt = fnAlt,
         n = null,
         org = org,
+        orgAlt = null,
         orgUnit = null,
         title = null,
         tel = emptyList(),
