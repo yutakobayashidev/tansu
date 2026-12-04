@@ -62,7 +62,7 @@ class ReviewScreenTest {
       }
     }
 
-  private fun show(initial: ReviewUiState, isSettingsComplete: Boolean = true) {
+  private fun show(initial: ReviewUiState, isSettingsComplete: Boolean = true, loadBackImage: ImageLoader? = null) {
     state = initial
     composeTestRule.setContent {
       CompositionLocalProvider(LocalUriHandler provides uriHandler) {
@@ -79,6 +79,7 @@ class ReviewScreenTest {
             state = current.copy(review = current.review.select(index, include))
           },
           onSave = { saveClicks++ },
+          loadBackImage = loadBackImage,
         )
       }
       }
@@ -171,6 +172,26 @@ class ReviewScreenTest {
     composeTestRule.onNodeWithTag(ReviewTestTags.SAVE_BUTTON).assertTextContains(string(R.string.review_save, 2))
     // 候補を切り替えても画像は同じ位置に残る。
     composeTestRule.onNodeWithTag(ReviewTestTags.IMAGE).assertIsDisplayed()
+  }
+
+  @Test
+  fun twoSidedCardShowsTheFrontAndTheBack() {
+    // ADR 0014: 解析に送る表と裏を、解析の前から並べて見せる。
+    show(ReviewUiState.NotAnalyzed(), loadBackImage = { null })
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.IMAGE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewTestTags.BACK_IMAGE).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.detail_front)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.detail_back)).assertIsDisplayed()
+  }
+
+  @Test
+  fun oneSidedCardShowsOnlyTheImage() {
+    show(ReviewUiState.NotAnalyzed())
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.IMAGE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewTestTags.BACK_IMAGE).assertDoesNotExist()
+    composeTestRule.onNodeWithText(string(R.string.detail_back)).assertDoesNotExist()
   }
 
   @Test

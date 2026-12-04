@@ -10,6 +10,7 @@ import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.domain.Analysis
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.ContentHash
+import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +77,11 @@ class ReviewViewModel(
   private val _state = MutableStateFlow<ReviewUiState>(ReviewUiState.Loading)
   val state: StateFlow<ReviewUiState> = _state.asStateFlow()
 
+  private val _backImage = MutableStateFlow<FolderImage?>(null)
+
+  /** 両面の名刺（ADR 0014）なら、フォルダ内の裏の画像。表と並べて出す。片面か、裏が無ければ `null`。 */
+  val backImage: StateFlow<FolderImage?> = _backImage.asStateFlow()
+
   /** 取り込み済みなら、その名刺画像の内容ハッシュ。 */
   private var sourceImage: ContentHash? = null
 
@@ -93,6 +99,7 @@ class ReviewViewModel(
     val analysis = cards.analysis(hash)
     if (analysis != null) sourceImage = hash
     _state.value = analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
+    _backImage.value = folders.backImage(hash)
   }
 
   /** 画像を取り込み、解析を 1 回実行する。解析前か失敗後でなければ何もしない。 */
