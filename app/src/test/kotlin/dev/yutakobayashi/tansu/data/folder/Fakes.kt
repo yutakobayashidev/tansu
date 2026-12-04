@@ -81,9 +81,11 @@ class FakeFolderAccess : FolderAccess {
     }
   }
 
-  override fun delete(documentUri: String) {
-    documents.removeAll { it.document.uri == documentUri }
-  }
+  /** 真なら、document を消せない（provider が削除に対応していないなど）。 */
+  var deleteFails = false
+
+  override fun delete(documentUri: String): Boolean =
+    !deleteFails && documents.removeAll { it.document.uri == documentUri }
 
   override fun folderName(treeUri: String): String =
     if (folderExists) "名刺" else throw FolderUnavailableException()

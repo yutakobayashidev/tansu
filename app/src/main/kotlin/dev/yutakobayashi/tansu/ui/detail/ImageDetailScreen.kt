@@ -61,6 +61,8 @@ import dev.yutakobayashi.tansu.domain.CardDetails
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.Uid
+import dev.yutakobayashi.tansu.ui.common.DeleteImageAction
+import dev.yutakobayashi.tansu.ui.common.failureMessage
 import dev.yutakobayashi.tansu.ui.review.PropertyRow
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import java.io.File
@@ -71,12 +73,16 @@ fun ImageDetailScreen(sourceImage: ContentHash, onBack: () -> Unit, modifier: Mo
   val context = LocalContext.current
   val container = context.appContainer
   val viewModel: ImageDetailViewModel = viewModel {
-    ImageDetailViewModel(sourceImage, container.cardRepository)
+    ImageDetailViewModel(sourceImage, container.cardRepository, container.folderRepository::deleteCompletely)
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
   LaunchedEffect(state) {
     if (state == ImageDetailUiState.Discarded) {
       Toast.makeText(context, R.string.detail_discarded, Toast.LENGTH_SHORT).show()
+      onBack()
+    }
+    if (state == ImageDetailUiState.Deleted) {
+      Toast.makeText(context, R.string.image_deleted, Toast.LENGTH_SHORT).show()
       onBack()
     }
   }
@@ -88,6 +94,8 @@ fun ImageDetailScreen(sourceImage: ContentHash, onBack: () -> Unit, modifier: Mo
           Toast.makeText(context, R.string.detail_share_failed, Toast.LENGTH_SHORT).show()
         ImageDetailEvent.DeleteFailed ->
           Toast.makeText(context, R.string.detail_delete_failed, Toast.LENGTH_SHORT).show()
+        is ImageDetailEvent.DeleteCompletelyFailed ->
+          event.reason.failureMessage()?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
       }
     }
   }
@@ -97,6 +105,7 @@ fun ImageDetailScreen(sourceImage: ContentHash, onBack: () -> Unit, modifier: Mo
     onBack = onBack,
     onShare = viewModel::share,
     onDelete = viewModel::delete,
+    onDeleteCompletely = viewModel::deleteCompletely,
     loadImage = { file, sizePx -> images.load(file, sizePx) },
     modifier = modifier,
   )
@@ -112,6 +121,7 @@ internal fun ImageDetailScreen(
   onBack: () -> Unit,
   onShare: () -> Unit,
   onDelete: (Uid) -> Unit,
+  onDeleteCompletely: () -> Unit = {},
   modifier: Modifier = Modifier,
   loadImage: CopiedImageLoader = { _, _ -> null },
 ) {
@@ -128,6 +138,7 @@ internal fun ImageDetailScreen(
         },
         actions = {
           if (loaded != null) {
+            DeleteImageAction(enabled = !loaded.isDeleting, onConfirm = onDeleteCompletely)
             TextButton(
               onClick = onShare,
               enabled = !loaded.isDeleting,
@@ -143,6 +154,7 @@ internal fun ImageDetailScreen(
     Box(Modifier.padding(innerPadding).fillMaxSize()) {
       when (state) {
         ImageDetailUiState.Loading,
+        ImageDetailUiState.Deleted,
         ImageDetailUiState.Discarded ->
           Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         ImageDetailUiState.Missing ->

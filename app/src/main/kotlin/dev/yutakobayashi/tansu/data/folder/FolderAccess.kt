@@ -62,8 +62,8 @@ interface FolderAccess {
    */
   fun displayName(documentUri: String): String? = null
 
-  /** document を消す。消せなくても例外にしない。 */
-  fun delete(documentUri: String)
+  /** document を消す。消せたら `true`。消せなくても例外にしない。 */
+  fun delete(documentUri: String): Boolean
 
   /** フォルダの表示名。読めなければ [FolderUnavailableException]。 */
   fun folderName(treeUri: String): String
@@ -130,13 +130,13 @@ class SafFolderAccess(private val resolver: ContentResolver) : FolderAccess {
       null
     }
 
-  override fun delete(documentUri: String) {
+  override fun delete(documentUri: String): Boolean =
     try {
       DocumentsContract.deleteDocument(resolver, documentUri.toUri())
     } catch (_: Exception) {
       // 消せなかった画像はフォルダに残る。一覧で利用者が気づける。
+      false
     }
-  }
 
   override fun folderName(treeUri: String): String = unavailableOnFailure {
     val tree = treeUri.toUri()

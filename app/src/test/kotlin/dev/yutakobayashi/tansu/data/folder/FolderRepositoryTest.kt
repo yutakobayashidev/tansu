@@ -423,6 +423,90 @@ class FolderRepositoryTest {
     assertNull(repository.backImage(front))
   }
 
+  @Test
+  fun deletingCompletelyRemovesTheFolderImagesAndEverythingSavedFromThem() = runTest {
+    // ADR 0016: 両面の名刺を完全に消すと、フォルダの表と裏、保存した名刺、アプリ内の複製、組の記録が消える。
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED), fakePage(AWAITING)), TAKEN_AT)
+    val front = repository.import(saved[0].uri).sourceImage
+    repository.importBack(front)
+    complete(COMPLETED)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(saved[0].uri))
+
+    assertTrue(access.documents.isEmpty())
+    assertTrue(cards.cards(front).isEmpty())
+    assertNull(cards.analysis(front))
+    assertNull(cards.sourceImage(front))
+    assertNull(cards.sourceImage(hash(AWAITING)))
+    assertNull(cards.backOf(front))
+    assertTrue(imageDirectory.listFiles().orEmpty().isEmpty())
+  }
+
+  @Test
+  fun deletingCompletelyWorksForAnImageThatWasNeverImported() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(saved[0].uri))
+
+    assertTrue(access.documents.isEmpty())
+  }
+
+  @Test
+  fun deletingCompletelyWithoutWritePermissionDeletesNothing() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    complete(COMPLETED)
+    access.writable.clear()
+
+    assertEquals(ImageDeletion.NotWritable, repository.deleteCompletely(saved[0].uri))
+
+    assertEquals(1, access.documents.size)
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+  }
+
+  @Test
+  fun deletingCompletelyKeepsTheCardsWhenTheFolderImageCannotBeDeleted() = runTest {
+    // フォルダに画像が残っているのに、名刺だけが消えた状態を作らない。
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    complete(COMPLETED)
+    access.deleteFails = true
+
+    assertEquals(ImageDeletion.Failed, repository.deleteCompletely(saved[0].uri))
+
+    assertEquals(1, access.documents.size)
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+  }
+
+  @Test
+  fun deletingCompletelyKeepsTheCardsWhileACopyOfTheSameImageRemains() = runTest {
+    // 同じ内容の画像がフォルダに残るなら、名刺はその画像のものとして残す。
+    access.documents += document("copy.jpg", lastModified = 1_000, bytes = COMPLETED)
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    complete(COMPLETED)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(saved[0].uri))
+
+    assertEquals(listOf("copy.jpg"), access.documents.map { it.document.displayName })
+    assertEquals(1, cards.cards(hash(COMPLETED)).size)
+  }
+
+  @Test
+  fun deletingASavedImageWhoseOriginalIsGoneRemovesTheAppData() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    complete(COMPLETED)
+    access.delete(saved[0].uri)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(hash(COMPLETED)))
+
+    assertTrue(cards.cards(hash(COMPLETED)).isEmpty())
+    assertNull(cards.sourceImage(hash(COMPLETED)))
+  }
+
   private companion object {
     const val DATABASE = "folder-repository-test.db"
     const val TREE = "content://provider/tree/cards"

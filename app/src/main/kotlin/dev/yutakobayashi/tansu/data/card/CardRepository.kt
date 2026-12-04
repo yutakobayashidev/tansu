@@ -210,6 +210,28 @@ class CardRepository(
   }
 
   /**
+   * 名刺画像 [sourceImage] にかかわるアプリ内のデータをすべて消す（ADR 0016）。
+   *
+   * 保存した名刺・解析・候補・複製・共有用の写しと、表と裏の組の記録を消す。裏の名刺画像も、
+   * ほかから参照されていなければ消す。取り込んでいない画像なら、組の記録だけを消す。
+   * フォルダの画像は、このクラスからは読み書きしない。
+   */
+  suspend fun purge(sourceImage: ContentHash): Unit = write {
+    val discarded = database.withTransaction {
+      val removed =
+        if (dao.sourceImage(sourceImage.value) == null) {
+          emptyList()
+        } else {
+          dao.deleteCards(sourceImage.value)
+          discardIfUnreferenced(sourceImage)
+        }
+      dao.deleteTwoSided(sourceImage.value)
+      removed
+    }
+    discarded.forEach(::deleteFiles)
+  }
+
+  /**
    * 名刺画像 [sourceImage] の複製から、共有シートへ渡すファイルを作る。
    *
    * 名刺画像がもう無いか、画像として読めなければ `null` を返す。名刺の削除と直列に実行するので、

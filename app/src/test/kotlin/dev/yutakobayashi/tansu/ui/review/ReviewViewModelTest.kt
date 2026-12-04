@@ -17,6 +17,7 @@ import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.data.folder.FakeDocument
 import dev.yutakobayashi.tansu.data.folder.FakeFolderAccess
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
+import dev.yutakobayashi.tansu.data.folder.ImageDeletion
 import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
 import dev.yutakobayashi.tansu.data.settings.AnalysisCredentials
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
@@ -109,6 +110,51 @@ class ReviewViewModelTest {
 
   private fun viewModel(queue: AnalysisQueue = queue()): ReviewViewModel =
     ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue)
+
+  @Test
+  fun deletingTheImageRemovesItFromTheFolderAndClosesTheScreen() = runBlocking {
+    // ADR 0016: 未処理の画像も、解析画面から写真ごと消せる。
+    folders.select(TREE)
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+
+    viewModel.deleteImage()
+
+    assertEquals(ReviewUiState.Done, viewModel.await { it == ReviewUiState.Done })
+    assertTrue(access.documents.isEmpty())
+    assertEquals(0, api.requestCount)
+  }
+
+  @Test
+  fun deletingTheImageWithoutWritePermissionKeepsItAndReportsWhy() = runBlocking {
+    folders.select(TREE)
+    access.writable.clear()
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+
+    viewModel.deleteImage()
+
+    val failure = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.deletionFailure.first { it != null } } }
+    assertEquals(ImageDeletion.NotWritable, failure)
+    assertEquals(ReviewUiState.NotAnalyzed(), viewModel.await { it !is ReviewUiState.Loading })
+    assertEquals(1, access.documents.size)
+  }
+
+  @Test
+  fun imageBeingAnalyzedCannotBeDeleted() = runBlocking {
+    folders.select(TREE)
+    val queue =
+      object : AnalysisQueue {
+        override val pending = MutableStateFlow(setOf(DOCUMENT))
+        override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
+
+        override fun enqueue(documentUri: String, retryFailed: Boolean) = Unit
+      }
+    val viewModel = viewModel(queue).also { it.await { state -> state is ReviewUiState.Analyzing } }
+
+    viewModel.deleteImage()
+
+    assertEquals(ReviewUiState.Analyzing, viewModel.state.value)
+    assertEquals(1, access.documents.size)
+  }
 
   @Test
   fun queueKeepsTheFailureReasonAndMovesOnToTheNextImage() = runBlocking {

@@ -30,6 +30,7 @@ import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
+import dev.yutakobayashi.tansu.ui.common.DeleteImageTestTags
 import dev.yutakobayashi.tansu.ui.home.HomeTestTags
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
 import org.junit.Assert.assertEquals
@@ -62,6 +63,8 @@ class ReviewScreenTest {
       }
     }
 
+  private var deleteClicks = 0
+
   private fun show(initial: ReviewUiState, isSettingsComplete: Boolean = true, loadBackImage: ImageLoader? = null) {
     state = initial
     composeTestRule.setContent {
@@ -79,6 +82,7 @@ class ReviewScreenTest {
             state = current.copy(review = current.review.select(index, include))
           },
           onSave = { saveClicks++ },
+          onDeleteImage = { deleteClicks++ },
           loadBackImage = loadBackImage,
         )
       }
@@ -172,6 +176,26 @@ class ReviewScreenTest {
     composeTestRule.onNodeWithTag(ReviewTestTags.SAVE_BUTTON).assertTextContains(string(R.string.review_save, 2))
     // 候補を切り替えても画像は同じ位置に残る。
     composeTestRule.onNodeWithTag(ReviewTestTags.IMAGE).assertIsDisplayed()
+  }
+
+  @Test
+  fun deletingTheImageAsksForConfirmationFirst() {
+    // ADR 0016: 元に戻せないので、確認してから消す。
+    show(ReviewUiState.NotAnalyzed())
+
+    composeTestRule.onNodeWithTag(DeleteImageTestTags.ACTION).performClick()
+    assertEquals(0, deleteClicks)
+    composeTestRule.onNodeWithText(string(R.string.image_delete_body)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(DeleteImageTestTags.CONFIRM).performClick()
+
+    assertEquals(1, deleteClicks)
+  }
+
+  @Test
+  fun imageBeingAnalyzedCannotBeDeleted() {
+    show(ReviewUiState.Analyzing)
+
+    composeTestRule.onNodeWithTag(DeleteImageTestTags.ACTION).assertIsNotEnabled()
   }
 
   @Test
