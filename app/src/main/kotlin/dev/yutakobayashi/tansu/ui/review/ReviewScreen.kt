@@ -94,6 +94,8 @@ fun ReviewScreen(
   onOpenSettings: () -> Unit,
   onOpenDetail: (ContentHash) -> Unit,
   modifier: Modifier = Modifier,
+  /** 保存したあと、次の確認待ちの画像の解析画面へ移る。既定では一覧に戻る。 */
+  onOpenNext: (FolderImage) -> Unit = { onBack() },
 ) {
   val container = LocalContext.current.appContainer
   val viewModel: ReviewViewModel = viewModel {
@@ -126,7 +128,8 @@ fun ReviewScreen(
   val images = remember(container) { FolderThumbnails(container.folderAccess, Dispatchers.IO) }
   LaunchedEffect(state) {
     when (val current = state) {
-      ReviewUiState.Done -> onBack()
+      // 保存したら、次の確認待ちへ続けて移る。無ければ一覧に戻る。
+      ReviewUiState.Done -> viewModel.nextToReview.value?.let(onOpenNext) ?: onBack()
       // レビューを終えた画像を開いたら、保存済みの名刺を操作できる画像詳細へ移る。
       is ReviewUiState.AlreadyCompleted -> onOpenDetail(current.sourceImage)
       else -> Unit
