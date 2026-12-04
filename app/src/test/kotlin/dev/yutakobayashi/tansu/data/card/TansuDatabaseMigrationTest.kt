@@ -218,6 +218,33 @@ class TansuDatabaseMigrationTest {
     assertNull(dao.analysis(HASH)!!.provenance)
   }
 
+  /** ADR 0019: 重複をまとめる表を加える前（版 11）の名刺は、つないだ画像も「別人」の組も無しで読める。 */
+  @Test
+  fun cardsSavedInVersion11HaveNoMergedImages() = runTest {
+    createDatabase(version = 11) { db ->
+      db.insertOrThrow("source_image", null, ContentValues().apply {
+        put("content_hash", HASH)
+        put("copied_file", HASH)
+      })
+      db.insertOrThrow("analysis", null, ContentValues().apply {
+        put("source_image", HASH)
+        put("status", StoredAnalysisStatus.COMPLETED.name)
+        put("candidate_count", 1)
+      })
+      db.insertOrThrow("card", null, emptyDetails().apply {
+        put("uid", UID)
+        put("source_image", HASH)
+        put("fn", "山田 太郎")
+      })
+    }
+
+    val dao = TansuDatabase.build(context, DATABASE).also { database = it }.cardDao()
+
+    assertEquals("山田 太郎", dao.savedCards().single().toDomain().card.fn.value)
+    assertTrue(dao.mergedImages(UID).isEmpty())
+    assertTrue(dao.keptSeparate().isEmpty())
+  }
+
   /** [version] の schema の表と索引を作り、Room が記録する版と識別ハッシュを書いてから [seed] で行を入れる。 */
   private fun createDatabase(version: Int, seed: (SQLiteDatabase) -> Unit) {
     val schema = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject.getValue("database").jsonObject

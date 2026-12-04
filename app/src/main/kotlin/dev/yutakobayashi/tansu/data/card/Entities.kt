@@ -158,3 +158,45 @@ internal data class SavedCardRow(
   @Embedded val card: CardEntity,
   @ColumnInfo(name = "candidate_count") val candidateCount: Int?,
 )
+
+/**
+ * 同じ人の名刺をまとめたとき（ADR 0019）に、まとめた先の名刺 [uid] へつなぐ、まとめた側の名刺画像。
+ *
+ * 名刺は 1 枚の名刺画像（[CardEntity.sourceImage]）から作るが、まとめたあとも昔の名刺を見返せるよう、
+ * まとめた側の画像もここで名刺につなげて残す。名刺を消すとつながりも消え（`CASCADE`）、
+ * つながりの残る名刺画像は消せない（`RESTRICT`）。
+ */
+@Entity(
+  tableName = "card_merged_image",
+  primaryKeys = ["uid", "source_image"],
+  foreignKeys = [
+    ForeignKey(
+      entity = CardEntity::class,
+      parentColumns = ["uid"],
+      childColumns = ["uid"],
+      onDelete = ForeignKey.CASCADE,
+    ),
+    ForeignKey(
+      entity = SourceImageEntity::class,
+      parentColumns = ["content_hash"],
+      childColumns = ["source_image"],
+      onDelete = ForeignKey.RESTRICT,
+    ),
+  ],
+  indices = [Index("source_image")],
+)
+internal data class CardMergedImageEntity(
+  val uid: String,
+  @ColumnInfo(name = "source_image") val sourceImage: String,
+)
+
+/**
+ * 利用者が「別人」と答えた名刺の組（ADR 0019）。重複の候補として二度と出さない。[firstUid] は小さい方。
+ *
+ * 名刺を参照しない。消した名刺の組が残っても、照合に出てこないだけで害は無い。
+ */
+@Entity(tableName = "kept_separate", primaryKeys = ["first_uid", "second_uid"])
+internal data class KeptSeparateEntity(
+  @ColumnInfo(name = "first_uid") val firstUid: String,
+  @ColumnInfo(name = "second_uid") val secondUid: String,
+)

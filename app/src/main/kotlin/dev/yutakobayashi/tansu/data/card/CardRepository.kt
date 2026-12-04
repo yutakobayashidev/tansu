@@ -19,6 +19,7 @@ import dev.yutakobayashi.tansu.domain.Uid
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -194,21 +195,56 @@ class CardRepository(
    * 一致する名刺は `UID` を引き継ぎ、連絡先アプリへ取り込み直したときに同じ人が 2 件にならないようにする。
    * [cards] が 0 件なら置き換えず、保存済みの名刺を残す。「保存せずに閉じる」で名刺を失わせない。
    */
-  suspend fun completeReview(sourceImage: ContentHash, cards: List<Card>): ReviewOutcome = write {
+  suspend fun completeReview(
+    sourceImage: ContentHash,
+    cards: List<Card>,
+    merges: List<Card> = emptyList(),
+    keptSeparate: List<Pair<Uid, Uid>> = emptyList(),
+  ): ReviewOutcome = write {
     val discarded = database.withTransaction {
       val reviewed = dao.candidates(sourceImage.value).size
       val provenance = dao.analysis(sourceImage.value)?.provenance
       transition(sourceImage, from = listOf(AWAITING_REVIEW), to = COMPLETED)
       dao.deleteCandidates(sourceImage.value)
       val previous = dao.cards(sourceImage.value).map { it.toDomain() }
-      if (previous.isEmpty() || cards.isNotEmpty()) {
+      // 置き換わる名刺にまとめてつないでいた画像（ADR 0019）。同じ UID が残る名刺には、つなぎ直す。
+      val links = previous.associate { it.uid to dao.mergedImages(it.uid.toString()) }
+      var unlinked = emptyList<String>()
+      val storedUids = HashMap<Uid, Uid>()
+      if (previous.isEmpty() || cards.isNotEmpty() || merges.isNotEmpty()) {
         if (previous.isNotEmpty()) {
           dao.deleteCards(sourceImage.value)
           dao.setCandidateCount(sourceImage.value, reviewed)
         }
-        dao.insertCards(cards.keepingUidsOf(previous).map { it.toEntity(sourceImage, provenance) })
+        val saved = cards.keepingUidsOf(previous)
+        dao.insertCards(saved.map { it.toEntity(sourceImage, provenance) })
+        // 解析し直した名刺は、前の名刺の UID を引き継ぐことがある。「別人」の組も、保存した UID で覚える。
+        cards.zip(saved).forEach { (before, after) -> storedUids[before.uid] = after.uid }
+        val kept = saved.mapTo(HashSet()) { it.uid }
+        for ((uid, images) in links) {
+          if (uid in kept) {
+            dao.insertMergedImages(images.map { CardMergedImageEntity(uid.toString(), it) })
+          } else {
+            unlinked = unlinked + images
+          }
+        }
       }
-      discardIfUnreferenced(sourceImage)
+      // 保存済みの名刺とまとめた候補（ADR 0019）。保存済みの名刺を書き換え、この名刺画像をつなぐ。
+      for (merged in merges) {
+        val existing = checkNotNull(dao.card(merged.uid.toString())) { "Card ${merged.uid} to merge into is missing" }
+        // 由来は、残す名刺の名刺画像を解析したときのものを保つ。
+        dao.updateCard(merged.toEntity(ContentHash(existing.sourceImage), existing.provenance))
+        if (existing.sourceImage != sourceImage.value) {
+          dao.insertMergedImages(listOf(CardMergedImageEntity(merged.uid.toString(), sourceImage.value)))
+        }
+      }
+      // 置き換えで消えた名刺がまとめていた画像は、まとめ先が 1 件に決まるなら、そこへつなぎ直して残す。
+      merges.singleOrNull()?.let { target ->
+        val own = checkNotNull(dao.card(target.uid.toString())).sourceImage
+        dao.insertMergedImages((unlinked.distinct() - own).map { CardMergedImageEntity(target.uid.toString(), it) })
+      }
+      dao.insertKeptSeparate(keptSeparate.map { (a, b) -> keptSeparateEntity(storedUids[a] ?: a, storedUids[b] ?: b) })
+      discardIfUnreferenced(sourceImage) + unlinked.distinct().flatMap { discardIfUnreferenced(ContentHash(it)) }
     }
     discarded.forEach(::deleteFiles)
     _revision.update { it + 1 }
@@ -235,16 +271,21 @@ class CardRepository(
    * フォルダにある原本は、このクラスからは読み書きしないので残る。
    */
   suspend fun deleteCard(sourceImage: ContentHash, uid: Uid): CardDeletionOutcome = write {
+    var ownDiscarded = false
     val discarded = database.withTransaction {
+      val merged = dao.mergedImages(uid.toString())
       check(dao.deleteCard(sourceImage.value, uid.toString()) == 1) {
         "Card $uid of $sourceImage does not exist"
       }
-      discardIfUnreferenced(sourceImage)
+      // 名刺を消すと、まとめてつないでいた名刺画像のつながりも消える。ほかから使われていなければ一緒に消す。
+      val own = discardIfUnreferenced(sourceImage)
+      ownDiscarded = own.isNotEmpty()
+      own + merged.flatMap { discardIfUnreferenced(ContentHash(it)) }
     }
     discarded.forEach(::deleteFiles)
     _revision.update { it + 1 }
     when {
-      discarded.isNotEmpty() -> CardDeletionOutcome.SourceImageDiscarded
+      ownDiscarded -> CardDeletionOutcome.SourceImageDiscarded
       dao.cardCount(sourceImage.value) == 0 -> CardDeletionOutcome.NoCardsLeft
       else -> CardDeletionOutcome.CardsRemain
     }
@@ -263,14 +304,79 @@ class CardRepository(
         if (dao.sourceImage(sourceImage.value) == null) {
           emptyList()
         } else {
+          val merged = dao.cards(sourceImage.value).flatMap { dao.mergedImages(it.uid) }.distinct()
           dao.deleteCards(sourceImage.value)
-          discardIfUnreferenced(sourceImage, force = true)
+          // この名刺画像が、ほかの名刺にまとめてつながっていれば、そのつながりも外す。
+          dao.deleteMergedImageLinks(sourceImage.value)
+          discardIfUnreferenced(sourceImage, force = true) + merged.flatMap { discardIfUnreferenced(ContentHash(it)) }
         }
       dao.deleteTwoSided(sourceImage.value)
       removed
     }
     discarded.forEach(::deleteFiles)
     _revision.update { it + 1 }
+  }
+
+  /**
+   * 保存済みの名刺 [absorbed] を、[merged] にまとめる（ADR 0019）。[merged] の `UID` の名刺が残る。
+   *
+   * [absorbed] の名刺は消し、その名刺画像（とまとめてつないでいた画像）は残す名刺につなぐ。
+   * 名刺画像は消えないので、昔の名刺を画像詳細から見返せる。
+   */
+  suspend fun mergeCards(merged: Card, absorbed: Uid): Unit = write {
+    require(merged.uid != absorbed) { "A card cannot be merged into itself" }
+    database.withTransaction {
+      val survivor = checkNotNull(dao.card(merged.uid.toString())) { "Card ${merged.uid} is missing" }
+      val gone = checkNotNull(dao.card(absorbed.toString())) { "Card $absorbed is missing" }
+      // 消える名刺の画像と、それにつないでいた画像を、残す名刺につなぎ直す。古いつながりは名刺と一緒に消える。
+      val images = (listOf(gone.sourceImage) + dao.mergedImages(absorbed.toString())).distinct() - survivor.sourceImage
+      dao.insertMergedImages(images.map { CardMergedImageEntity(merged.uid.toString(), it) })
+      check(dao.deleteCardByUid(absorbed.toString()) == 1)
+      dao.updateCard(merged.toEntity(ContentHash(survivor.sourceImage), survivor.provenance))
+    }
+    _revision.update { it + 1 }
+  }
+
+  /** 名刺 [uid] にまとめてつないだ名刺画像（ADR 0019）。つないだ順。 */
+  suspend fun mergedImages(uid: Uid): List<SourceImage> = withContext(ioDispatcher) {
+    dao.mergedImages(uid.toString()).mapNotNull { dao.sourceImage(it)?.toDomain() }
+  }
+
+  /**
+   * 名刺画像 [sourceImage] がほかの名刺にまとめられていれば、その名刺の名刺画像（ADR 0019）。
+   *
+   * まとめられた側の名刺画像は名刺を持たないので、画像詳細は、まとめ先の名刺画像で開く。
+   */
+  suspend fun mergedInto(sourceImage: ContentHash): ContentHash? = withContext(ioDispatcher) {
+    dao.imagesMergedInto(sourceImage.value).firstOrNull()?.let(::ContentHash)
+  }
+
+  /**
+   * 名刺画像 [sourceImage] を消すと一緒に消える、まとめた側の名刺画像（ADR 0019）。
+   *
+   * [sourceImage] の名刺だけがつないでいて、自分の名刺を持たない名刺画像である。
+   */
+  suspend fun mergedImagesOnlyOf(sourceImage: ContentHash): List<ContentHash> = withContext(ioDispatcher) {
+    database.withTransaction {
+      dao.cards(sourceImage.value)
+        .flatMap { dao.mergedImages(it.uid) }
+        .distinct()
+        .filter { merged -> dao.cardCount(merged) == 0 && dao.imagesMergedInto(merged).all { it == sourceImage.value } }
+        .map(::ContentHash)
+    }
+  }
+
+  /** 利用者が「別人」と答えた名刺の組（ADR 0019）。 */
+  suspend fun keptSeparate(): Set<Set<Uid>> = withContext(ioDispatcher) {
+    dao.keptSeparate().mapTo(HashSet()) { setOf(Uid(UUID.fromString(it.firstUid)), Uid(UUID.fromString(it.secondUid))) }
+  }
+
+  /** 名刺 [first] と [second] を別人として覚える。重複の候補に二度と出さない。 */
+  suspend fun keepSeparate(first: Uid, second: Uid): Unit = write { dao.insertKeptSeparate(listOf(keptSeparateEntity(first, second))) }
+
+  private fun keptSeparateEntity(a: Uid, b: Uid): KeptSeparateEntity {
+    val (first, second) = listOf(a.toString(), b.toString()).sorted()
+    return KeptSeparateEntity(first, second)
   }
 
   /**
@@ -292,10 +398,12 @@ class CardRepository(
    */
   private suspend fun discardIfUnreferenced(sourceImage: ContentHash, force: Boolean = false): List<SourceImage> {
     if (dao.cardCount(sourceImage.value) != 0) return emptyList()
+    // まとめた名刺につながっている名刺画像（ADR 0019）は残す。
+    if (dao.mergedImageCount(sourceImage.value) != 0) return emptyList()
     // 解析し直している最中か、その確認待ち（ADR 0016）なら、名刺画像と候補を残す。確認の続きができる。
     val status = dao.analysis(sourceImage.value)?.status
     if (!force && (status == ANALYZING || status == AWAITING_REVIEW)) return emptyList()
-    val image = checkNotNull(dao.sourceImage(sourceImage.value)).toDomain()
+    val image = dao.sourceImage(sourceImage.value)?.toDomain() ?: return emptyList()
     dao.deleteSourceImage(sourceImage.value)
     val back = dao.backOf(sourceImage.value)?.let { discardBackIfUnreferenced(it, sourceImage.value) }
     return listOfNotNull(image, back)

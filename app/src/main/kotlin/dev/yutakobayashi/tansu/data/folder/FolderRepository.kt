@@ -298,7 +298,20 @@ class FolderRepository(
           Located.Unknown -> return ImageDeletion.Failed
         }
       }
-    val uris = listOfNotNull(backUri, documentUri)
+    // この名刺にまとめた名刺の画像（ADR 0019）も、名刺と一緒に消える。フォルダの元の画像も消す。
+    val mergedUris = ArrayList<String>()
+    if (hash != null && copies.isEmpty()) {
+      for (merged in cards.mergedImagesOnlyOf(hash)) {
+        for (image in listOfNotNull(cards.backOf(merged), merged)) {
+          when (val located = locate(image)) {
+            is Located.Found -> mergedUris += located.images.map { it.uri }
+            Located.Absent -> Unit
+            Located.Unknown -> return ImageDeletion.Failed
+          }
+        }
+      }
+    }
+    val uris = (mergedUris + listOfNotNull(backUri, documentUri)).distinct()
     if (uris.isNotEmpty()) {
       val writable =
         withContext(ioDispatcher) { mutex.withLock { store.read()?.let(access::hasWritePermission) == true } }

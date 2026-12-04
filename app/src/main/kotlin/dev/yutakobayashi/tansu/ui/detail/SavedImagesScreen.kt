@@ -19,6 +19,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yutakobayashi.tansu.R
 import dev.yutakobayashi.tansu.appContainer
 import dev.yutakobayashi.tansu.data.card.CardRepository
+import dev.yutakobayashi.tansu.data.card.DuplicateFinder
 import dev.yutakobayashi.tansu.data.card.SavedImage
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ContentHash
@@ -62,7 +64,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** 保存済みの名刺画像の一覧。読み込む前は `null`。 */
-class SavedImagesViewModel(private val cards: CardRepository) : ViewModel() {
+class SavedImagesViewModel(
+  private val cards: CardRepository,
+  private val duplicates: DuplicateFinder = DuplicateFinder(cards),
+) : ViewModel() {
+  private val _duplicateCount = MutableStateFlow(0)
+
+  /** 同じ人かもしれない名刺の組の数（ADR 0019）。 */
+  val duplicateCount: StateFlow<Int> = _duplicateCount.asStateFlow()
+
   private val _images = MutableStateFlow<List<SavedImageItem>?>(null)
   val images: StateFlow<List<SavedImageItem>?> = _images.asStateFlow()
 
@@ -70,6 +80,7 @@ class SavedImagesViewModel(private val cards: CardRepository) : ViewModel() {
   fun refresh() {
     viewModelScope.launch {
       _images.value = cards.savedImages().map { SavedImageItem(it, cards.file(it.image)) }
+      _duplicateCount.value = duplicates.pairs().size
     }
   }
 }
@@ -78,10 +89,16 @@ class SavedImagesViewModel(private val cards: CardRepository) : ViewModel() {
 data class SavedImageItem(val saved: SavedImage, val file: File)
 
 @Composable
-fun SavedImagesScreen(onBack: () -> Unit, onOpenImage: (ContentHash) -> Unit, modifier: Modifier = Modifier) {
+fun SavedImagesScreen(
+  onBack: () -> Unit,
+  onOpenImage: (ContentHash) -> Unit,
+  modifier: Modifier = Modifier,
+  onOpenDuplicates: () -> Unit = {},
+) {
   val container = LocalContext.current.appContainer
   val viewModel: SavedImagesViewModel = viewModel { SavedImagesViewModel(container.cardRepository) }
   val images by viewModel.images.collectAsStateWithLifecycle()
+  val duplicateCount by viewModel.duplicateCount.collectAsStateWithLifecycle()
   LifecycleResumeEffect(viewModel) {
     viewModel.refresh()
     onPauseOrDispose {}
@@ -91,6 +108,8 @@ fun SavedImagesScreen(onBack: () -> Unit, onOpenImage: (ContentHash) -> Unit, mo
     images = images,
     onBack = onBack,
     onOpenImage = onOpenImage,
+    duplicateCount = duplicateCount,
+    onOpenDuplicates = onOpenDuplicates,
     loadImage = { file, sizePx -> loader.load(file, sizePx) },
     modifier = modifier,
   )
@@ -108,6 +127,8 @@ internal fun SavedImagesScreen(
   onBack: () -> Unit,
   onOpenImage: (ContentHash) -> Unit,
   modifier: Modifier = Modifier,
+  duplicateCount: Int = 0,
+  onOpenDuplicates: () -> Unit = {},
   loadImage: CopiedImageLoader = { _, _ -> null },
 ) {
   Scaffold(
@@ -137,6 +158,27 @@ internal fun SavedImagesScreen(
             Modifier.fillMaxSize().testTag(SavedImagesTestTags.LIST),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            if (duplicateCount > 0) {
+              item(key = "duplicates") {
+                Surface(
+                  color = MaterialTheme.colorScheme.secondaryContainer,
+                  contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                  shape = RoundedCornerShape(8.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(horizontal = 16.dp)
+                      .clip(RoundedCornerShape(8.dp))
+                      .clickable(onClick = onOpenDuplicates)
+                      .testTag(SavedImagesTestTags.DUPLICATES),
+                ) {
+                  Text(
+                    stringResource(R.string.duplicates_banner, duplicateCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(12.dp),
+                  )
+                }
+              }
+            }
             itemsIndexed(images, key = { _, item -> item.saved.image.contentHash.value }) { index, item ->
               SavedImageRow(index, item, onClick = { onOpenImage(item.saved.image.contentHash) }, loadImage)
             }
@@ -197,6 +239,7 @@ object SavedImagesTestTags {
   const val BACK = "saved_images_back"
   const val LIST = "saved_images_list"
   const val EMPTY = "saved_images_empty"
+  const val DUPLICATES = "saved_images_duplicates"
 
   fun row(index: Int) = "saved_images_row_$index"
 }

@@ -21,8 +21,10 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     FolderImageHashEntity::class,
     TwoSidedCardEntity::class,
     ContactSyncEntity::class,
+    CardMergedImageEntity::class,
+    KeptSeparateEntity::class,
   ],
-  version = 11,
+  version = 12,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
@@ -43,6 +45,8 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     AutoMigration(from = 9, to = 10),
     // 連絡先との同期の記録（`contact_sync`）の表を足す（ADR 0018）。
     AutoMigration(from = 10, to = 11),
+    // まとめた名刺の画像（`card_merged_image`）と、別人と答えた組（`kept_separate`）の表を足す（ADR 0019）。
+    AutoMigration(from = 11, to = 12),
   ],
 )
 @TypeConverters(Converters::class)

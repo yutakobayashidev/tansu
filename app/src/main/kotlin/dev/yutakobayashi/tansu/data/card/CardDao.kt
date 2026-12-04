@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 
 @Dao
 internal interface CardDao {
@@ -79,6 +80,41 @@ internal interface CardDao {
 
   @Query("DELETE FROM two_sided_card WHERE front_image = :frontImage")
   suspend fun deleteTwoSided(frontImage: String)
+
+  @Query("SELECT * FROM card WHERE uid = :uid")
+  suspend fun card(uid: String): CardEntity?
+
+  /** 名刺の行を書き換える。`uid` で行を選ぶ。 */
+  @Update
+  suspend fun updateCard(entity: CardEntity): Int
+
+  @Query("DELETE FROM card WHERE uid = :uid")
+  suspend fun deleteCardByUid(uid: String): Int
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertMergedImages(entities: List<CardMergedImageEntity>)
+
+  @Query("SELECT source_image FROM card_merged_image WHERE uid = :uid ORDER BY rowid")
+  suspend fun mergedImages(uid: String): List<String>
+
+  /** 名刺画像 [sourceImage] をつないでいる名刺の、名刺画像。 */
+  @Query(
+    "SELECT c.source_image FROM card_merged_image m JOIN card c ON c.uid = m.uid " +
+      "WHERE m.source_image = :sourceImage ORDER BY m.rowid"
+  )
+  suspend fun imagesMergedInto(sourceImage: String): List<String>
+
+  @Query("SELECT COUNT(*) FROM card_merged_image WHERE source_image = :sourceImage")
+  suspend fun mergedImageCount(sourceImage: String): Int
+
+  @Query("DELETE FROM card_merged_image WHERE source_image = :sourceImage")
+  suspend fun deleteMergedImageLinks(sourceImage: String)
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertKeptSeparate(entities: List<KeptSeparateEntity>)
+
+  @Query("SELECT * FROM kept_separate")
+  suspend fun keptSeparate(): List<KeptSeparateEntity>
 
   @Query("DELETE FROM card WHERE source_image = :sourceImage AND uid = :uid")
   suspend fun deleteCard(sourceImage: String, uid: String): Int

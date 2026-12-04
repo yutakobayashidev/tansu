@@ -13,5 +13,8 @@ import kotlinx.serialization.Serializable
 /** 名刺を保存した名刺画像の一覧。 */
 @Serializable data object SavedImages : NavKey
 
+/** 保存済みの名刺どうしで、同じ人かもしれない組の一覧（ADR 0019）。 */
+@Serializable data object Duplicates : NavKey
+
 /** 名刺画像 1 枚の画像詳細。[contentHash] は名刺画像の内容ハッシュ。 */
 @Serializable data class ImageDetail(val contentHash: String) : NavKey

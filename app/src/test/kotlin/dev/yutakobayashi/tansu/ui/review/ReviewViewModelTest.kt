@@ -24,10 +24,15 @@ import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
 import dev.yutakobayashi.tansu.data.settings.AnalysisCredentials
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Attention
+import dev.yutakobayashi.tansu.domain.Candidate
+import dev.yutakobayashi.tansu.domain.Card
+import dev.yutakobayashi.tansu.domain.CardDetails
+import dev.yutakobayashi.tansu.domain.ConfirmationResult
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
 import dev.yutakobayashi.tansu.testing.MockAnalysisServer
 import dev.yutakobayashi.tansu.ui.common.BackAdditionFailure
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
 import java.time.LocalDateTime
@@ -541,6 +546,90 @@ class ReviewViewModelTest {
 
     assertEquals(ReviewUiState.AlreadyCompleted(HASH), reopened)
     assertEquals(1, api.requestCount)
+  }
+
+  /** ほかの名刺画像から、[JapaneseSingle] と同じメールアドレスを持つ、前の会社の名刺を保存しておく。 */
+  private suspend fun saveEarlierCard(): Card {
+    val other = cards.import(ByteArrayInputStream(OTHER_IMAGE)).sourceImage
+    cards.startAnalysis(other)
+    val candidate =
+      Candidate.fromRaw(
+        other,
+        fn = "山田 太郎",
+        details = CardDetails.fromRaw(org = "株式会社まえの会社", email = listOf("taro.yamada@example.co.jp")),
+      )
+    cards.recordReadResult(other, listOf(candidate))
+    val card = (candidate.confirm() as ConfirmationResult.Confirmed).card
+    cards.completeReview(other, listOf(card))
+    return card
+  }
+
+  @Test
+  fun candidateOfASavedPersonIsMergedIntoTheSavedCardByDefault() = runBlocking {
+    // ADR 0019: メールアドレスが同じ名刺は、既定で保存済みの名刺にまとめ、会社は新しい名刺のものにする。
+    val earlier = saveEarlierCard()
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    val reviewing = viewModel.analyzeAndReview()
+
+    assertEquals(earlier.uid, reviewing.duplicates.getValue(0).card.uid)
+    assertEquals(DuplicateChoice.MergeWithNewAffiliation, reviewing.duplicateChoice(0))
+    viewModel.saveAndAwait()
+    val saved = cards.savedCards().single().card
+    assertEquals(earlier.uid, saved.uid)
+    assertEquals("株式会社サンプル商事", saved.details.org?.value)
+    assertEquals(listOf(HASH), cards.mergedImages(earlier.uid).map { it.contentHash })
+    assertNotNull(cards.sourceImage(HASH))
+  }
+
+  @Test
+  fun sharedEmailWithADifferentNameIsNotMergedByDefault() = runBlocking {
+    // メールが同じでも氏名が違えば、共有の連絡先を持つ別の人かもしれない。既定ではまとめない。
+    val other = cards.import(ByteArrayInputStream(OTHER_IMAGE)).sourceImage
+    cards.startAnalysis(other)
+    val colleague =
+      Candidate.fromRaw(other, fn = "佐藤 花子", details = CardDetails.fromRaw(email = listOf("taro.yamada@example.co.jp")))
+    cards.recordReadResult(other, listOf(colleague))
+    cards.completeReview(other, listOf((colleague.confirm() as ConfirmationResult.Confirmed).card))
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    val reviewing = viewModel.analyzeAndReview()
+
+    assertEquals(DuplicateChoice.Separate, reviewing.duplicateChoice(0))
+    viewModel.saveAndAwait()
+    assertEquals(2, cards.savedCards().size)
+    assertTrue(cards.keptSeparate().isEmpty())
+  }
+
+  @Test
+  fun openingAnImageMergedIntoAnotherCardLeadsToThatCardsImageDetail() = runBlocking {
+    val earlier = saveEarlierCard()
+    val first = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    first.analyzeAndReview()
+    first.saveAndAwait()
+
+    val reopened = viewModel().await { it !is ReviewUiState.Loading }
+
+    assertEquals(ReviewUiState.AlreadyCompleted(cards.savedCards().single { it.card.uid == earlier.uid }.sourceImage), reopened)
+  }
+
+  @Test
+  fun choosingSeparateSavesBothCardsAndRemembersTheAnswer() = runBlocking {
+    val earlier = saveEarlierCard()
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    viewModel.analyzeAndReview()
+
+    viewModel.chooseDuplicate(0, DuplicateChoice.Separate)
+    viewModel.saveAndAwait()
+
+    assertEquals(2, cards.savedCards().size)
+    val new = cards.cards(HASH).single()
+    assertEquals(setOf(setOf(earlier.uid, new.uid)), cards.keptSeparate())
+    assertTrue(cards.mergedImages(earlier.uid).isEmpty())
   }
 
   private suspend fun ReviewViewModel.analyzeAndReview(): ReviewUiState.Reviewing {
