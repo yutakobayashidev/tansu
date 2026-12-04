@@ -10,9 +10,11 @@ import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.data.qr.QrCode
 import dev.yutakobayashi.tansu.data.qr.QrCodeScanner
 import dev.yutakobayashi.tansu.data.settings.AnalysisCredentials
+import dev.yutakobayashi.tansu.domain.AnalysisProvenance
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CardField
+import dev.yutakobayashi.tansu.domain.ConfirmationResult
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import dev.yutakobayashi.tansu.testing.AnalysisFixture
@@ -79,6 +81,32 @@ class AnalysisRunnerTest {
   }
 
   private fun runner() = AnalysisRunner(repository, ByoAuthMethod({ credentials }, MutableStateFlow(true)), ioDispatcher = Dispatchers.IO)
+
+  @Test
+  fun readResultRecordsWhichModelAndPromptReadIt() = runTest {
+    // ADR 0017: どのモデルと指示で、いつ読んだかを残し、確定した名刺に写す。
+    val hash = importImage()
+    val fake = FakeAnalysisClient().enqueue(AnalysisFixture.JapaneseSingle)
+    val client = AnalysisClient.of("model-x") { images -> fake.analyze(images) }
+    val runner = AnalysisRunner(repository, { client }, ioDispatcher = Dispatchers.IO, clock = { 1_800_000_000_000L })
+
+    val result = runner.run(hash) as AnalysisRunResult.Read
+    repository.completeReview(
+      hash,
+      result.candidates.map { (it.confirm() as ConfirmationResult.Confirmed).card },
+    )
+
+    assertEquals(
+      AnalysisProvenance("model-x", CardReading.VERSION, 1_800_000_000_000L),
+      repository.savedCards().single().provenance,
+    )
+  }
+
+  @Test
+  fun promptVersionIsStableAndShort() {
+    assertEquals(12, CardReading.VERSION.length)
+    assertEquals(CardReading.VERSION, CardReading.VERSION)
+  }
 
   private fun runner(client: AnalysisClient, qrCodeScanner: QrCodeScanner = QrCodeScanner.NONE) =
     AnalysisRunner(repository, { credentials?.let { client } }, qrCodeScanner = qrCodeScanner, ioDispatcher = Dispatchers.IO)

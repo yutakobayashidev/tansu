@@ -4,6 +4,7 @@ import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.qr.QrCode
 import dev.yutakobayashi.tansu.data.qr.QrCodeScanner
 import dev.yutakobayashi.tansu.data.qr.QrOverlay
+import dev.yutakobayashi.tansu.domain.AnalysisProvenance
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.CardDetails
 import dev.yutakobayashi.tansu.domain.ContentHash
@@ -50,6 +51,7 @@ class AnalysisRunner(
   private val imagePreparer: AnalysisImagePreparer = AnalysisImagePreparer(),
   private val qrCodeScanner: QrCodeScanner = QrCodeScanner.NONE,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  private val clock: () -> Long = System::currentTimeMillis,
 ) {
   /**
    * `未解析` または `失敗` の解析を実行する。[again] が真なら、`確認待ち`・`完了` の解析もやり直す（ADR 0016）。
@@ -82,7 +84,8 @@ class AnalysisRunner(
         is AnalysisClientResult.Read ->
           try {
             val candidates = QrOverlay.apply(result.cards.map { it.toCandidate(sourceImage) }, qrCodes, sourceImage)
-            repository.recordReadResult(sourceImage, candidates)
+            val provenance = AnalysisProvenance(client.model, CardReading.VERSION, clock())
+            repository.recordReadResult(sourceImage, candidates, provenance)
             AnalysisRunResult.Read(candidates)
           } catch (e: Exception) {
             // 結果を記録できなかった（保存領域の不足など）。`解析中` のまま残さず、解析し直せるようにする。
