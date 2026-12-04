@@ -404,6 +404,25 @@ class FolderRepositoryTest {
     assertNull(cards.backImage(front))
   }
 
+  @Test
+  fun backImageFindsTheBackInTheFolderWithoutImportingIt() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+    val front = repository.import(saved[0].uri).sourceImage
+
+    assertEquals(saved[1].uri, repository.backImage(front)?.uri)
+    assertNull(cards.backImage(front))
+  }
+
+  @Test
+  fun backImageOfAOneSidedCardIsNull() = runTest {
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
+    val front = repository.import(saved[0].uri).sourceImage
+
+    assertNull(repository.backImage(front))
+  }
+
   private companion object {
     const val DATABASE = "folder-repository-test.db"
     const val TREE = "content://provider/tree/cards"

@@ -1,5 +1,6 @@
 package dev.yutakobayashi.tansu.ui.review
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -101,6 +102,7 @@ fun ReviewScreen(
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
   val isSettingsComplete by viewModel.isSettingsComplete.collectAsStateWithLifecycle()
+  val backImage by viewModel.backImage.collectAsStateWithLifecycle()
   val images = remember(container) { FolderThumbnails(container.folderAccess, Dispatchers.IO) }
   LaunchedEffect(state) {
     when (val current = state) {
@@ -120,6 +122,7 @@ fun ReviewScreen(
     onSelect = viewModel::select,
     onSave = viewModel::save,
     loadImage = { sizePx -> images.load(FolderImage(documentUri, displayName, null, null), sizePx) },
+    loadBackImage = remember(backImage) { backImage?.let { back -> { sizePx: Int -> images.load(back, sizePx) } } },
     modifier = modifier,
   )
 }
@@ -137,6 +140,8 @@ internal fun ReviewScreen(
   onSave: () -> Unit,
   modifier: Modifier = Modifier,
   loadImage: ImageLoader = { null },
+  /** 両面の名刺（ADR 0014）の裏を読み込む関数。片面なら `null`。 */
+  loadBackImage: ImageLoader? = null,
 ) {
   Scaffold(
     modifier = modifier,
@@ -156,7 +161,15 @@ internal fun ReviewScreen(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       // 候補を切り替えても画像は動かさない。
-      FixedImage(loadImage)
+      if (loadBackImage == null) {
+        FixedImage(loadImage, Modifier.fillMaxWidth().testTag(ReviewTestTags.IMAGE))
+      } else {
+        // 両面の名刺は、解析に送る表と裏を見出し付きで横に並べる。
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          LabeledImage(R.string.detail_front, loadImage, Modifier.weight(1f).testTag(ReviewTestTags.IMAGE))
+          LabeledImage(R.string.detail_back, loadBackImage, Modifier.weight(1f).testTag(ReviewTestTags.BACK_IMAGE))
+        }
+      }
       Box(Modifier.weight(1f).fillMaxWidth()) {
         when (state) {
           ReviewUiState.Loading,
@@ -185,15 +198,22 @@ internal fun ReviewScreen(
 }
 
 @Composable
-private fun FixedImage(loadImage: ImageLoader) {
+private fun LabeledImage(@StringRes label: Int, loadImage: ImageLoader, modifier: Modifier = Modifier) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+    FixedImage(loadImage, Modifier.fillMaxWidth())
+  }
+}
+
+@Composable
+private fun FixedImage(loadImage: ImageLoader, modifier: Modifier = Modifier) {
   val sizePx = with(LocalDensity.current) { IMAGE_SIZE.roundToPx() }
-  val image by produceState<ImageBitmap?>(null, sizePx) { value = loadImage(sizePx) }
+  val image by produceState<ImageBitmap?>(null, sizePx, loadImage) { value = loadImage(sizePx) }
   Box(
-    Modifier.fillMaxWidth()
+    modifier
       .heightIn(max = IMAGE_MAX_HEIGHT)
       .clip(RoundedCornerShape(8.dp))
-      .background(MaterialTheme.colorScheme.surfaceVariant)
-      .testTag(ReviewTestTags.IMAGE),
+      .background(MaterialTheme.colorScheme.surfaceVariant),
     contentAlignment = Alignment.Center,
   ) {
     image?.let {
@@ -524,6 +544,7 @@ private val PROPERTY_LABEL_WIDTH = 72.dp
 object ReviewTestTags {
   const val BACK = "review_back"
   const val IMAGE = "review_image"
+  const val BACK_IMAGE = "review_back_image"
   const val ANALYZE_BUTTON = "review_analyze_button"
   const val ANALYZING = "review_analyzing"
   const val FAILURE = "review_failure"

@@ -194,15 +194,27 @@ class FolderRepository(
   suspend fun importBack(front: ContentHash): Boolean {
     val back = cards.backOf(front) ?: return false
     if (cards.sourceImage(back) != null) return true
-    val listing = list() as? FolderListing.Listed ?: return false
+    val image = findInFolder(back) ?: return false
+    val input = withContext(ioDispatcher) { access.open(image.uri) }
+    cards.importBack(front, input)
+    return true
+  }
+
+  /**
+   * 両面の名刺（ADR 0014）の表 [front] に対する、フォルダ内の裏の画像。
+   *
+   * 片面の名刺か、裏がフォルダに無ければ `null` を返す。表示に使い、取り込みはしない。
+   */
+  suspend fun backImage(front: ContentHash): FolderImage? = cards.backOf(front)?.let { findInFolder(it) }
+
+  private suspend fun findInFolder(hash: ContentHash): FolderImage? {
+    val listing = list() as? FolderListing.Listed ?: return null
     val uri =
       withContext(ioDispatcher) { mutex.withLock { contentHashes(listing.images) } }
         .entries
-        .firstOrNull { it.value == back }
-        ?.key ?: return false
-    val input = withContext(ioDispatcher) { access.open(uri) }
-    cards.importBack(front, input)
-    return true
+        .firstOrNull { it.value == hash }
+        ?.key ?: return null
+    return listing.images.first { it.uri == uri }
   }
 
   /** 覚えているハッシュを使い、無いか古い画像だけを読んでハッシュを求める。 */
