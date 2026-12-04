@@ -29,6 +29,7 @@ appId: ${APP_ID}
     timeout: 10000
 - assertVisible: 山田 太郎
 - assertNotVisible: 別表記
+# 保存せずに戻る。読み取り結果は確認待ちとして残る。
 - back
 # 併記のある名刺では、氏名の直後に「別表記」を出す。
 - openLink: tansu-debug://fake-analysis?fixture=alternate-script
@@ -44,6 +45,11 @@ appId: ${APP_ID}
 - assertVisible: 別表記
 - assertVisible: Hanako Kensho
 - tapOn: "保存（1 件）"
+# 保存すると、次の確認待ち（card-c）へ続けて移る。戻ると一覧に戻る。
+- extendedWaitUntil:
+    visible: "候補 1 / 3"
+    timeout: 10000
+- back
 - extendedWaitUntil:
     visible: "card-a.jpg、完了"
     timeout: 10000

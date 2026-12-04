@@ -37,7 +37,14 @@ class CardExporter(
   }
 
   private suspend fun SavedCard.toExportCard(includePhoto: Boolean): ExportCard =
-    ExportCard(card, sourceImage, photo = if (includePhoto && embedsPhoto) photo(sourceImage) else null)
+    ExportCard(card, sourceImage, photo = if (includePhoto) photoOf(this) else null)
+
+  /**
+   * [card] に付ける写真（名刺画像の縮小版の JPEG）。vCard の `PHOTO` と、連絡先との同期（ADR 0018）で同じ条件を使う。
+   * 付けない名刺（ADR 0004）と、名刺画像を読めないときは `null`。
+   */
+  suspend fun photoOf(card: SavedCard): ByteArray? =
+    withContext(ioDispatcher) { if (card.embedsPhoto) photo(card.sourceImage) else null }
 
   /** 名刺画像を読めなければ `PHOTO` を省き、他の名刺の書き出しは続ける。 */
   private suspend fun photo(sourceImage: ContentHash): ByteArray? {

@@ -21,6 +21,10 @@ import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -207,6 +211,7 @@ class CardRepository(
       discardIfUnreferenced(sourceImage)
     }
     discarded.forEach(::deleteFiles)
+    _revision.update { it + 1 }
     if (discarded.isEmpty()) ReviewOutcome.CardsSaved else ReviewOutcome.SourceImageDiscarded
   }
 
@@ -237,6 +242,7 @@ class CardRepository(
       discardIfUnreferenced(sourceImage)
     }
     discarded.forEach(::deleteFiles)
+    _revision.update { it + 1 }
     when {
       discarded.isNotEmpty() -> CardDeletionOutcome.SourceImageDiscarded
       dao.cardCount(sourceImage.value) == 0 -> CardDeletionOutcome.NoCardsLeft
@@ -264,6 +270,7 @@ class CardRepository(
       removed
     }
     discarded.forEach(::deleteFiles)
+    _revision.update { it + 1 }
   }
 
   /**
@@ -345,6 +352,13 @@ class CardRepository(
       if (dao.replaceBack(front.value, back.value) == 0) dao.insertTwoSided(TwoSidedCardEntity(front.value, back.value))
     }
   }
+
+  private val _revision = MutableStateFlow(0)
+
+  /**
+   * 保存済みの名刺が変わるたびに増える番号。連絡先との同期（ADR 0018）が、変わったことを知るのに使う。
+   */
+  val revision: StateFlow<Int> = _revision.asStateFlow()
 
   private suspend fun <T> write(block: suspend () -> T): T =
     withContext(ioDispatcher) { mutex.withLock { block() } }
