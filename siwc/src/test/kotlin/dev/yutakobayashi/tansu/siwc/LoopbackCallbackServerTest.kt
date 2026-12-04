@@ -37,6 +37,17 @@ class LoopbackCallbackServerTest {
   }
 
   @Test
+  fun `state の違うリクエストと読めないクエリには 400 を返して待ち続ける`() = runBlocking {
+    val server = LoopbackCallbackServer.open()
+    val received = async(Dispatchers.IO) { server.receive(expectedState = "s") }
+
+    assertEquals(400, get("${server.redirectUri}?code=x&state=forged"))
+    assertEquals(400, get("${server.redirectUri}?x=%zz&state=s"))
+    assertEquals(200, get("${server.redirectUri}?code=c&state=s"))
+    assertEquals(mapOf("code" to "c", "state" to "s"), withTimeout(5_000) { received.await() })
+  }
+
+  @Test
   fun `1 回受けたら閉じる`() = runBlocking {
     val server = LoopbackCallbackServer.open()
     val received = async(Dispatchers.IO) { server.receive() }

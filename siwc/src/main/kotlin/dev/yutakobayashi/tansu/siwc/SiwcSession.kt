@@ -130,7 +130,8 @@ class SiwcSession(
   private val store: SiwcCredentialStore,
   private val tokenClient: SiwcTokenClient = SiwcTokenClient(),
   private val endpoints: SiwcEndpoints = SiwcEndpoints.Default,
-  private val idTokenVerifier: SiwcIdTokenVerifier = SiwcIdTokenVerifier(endpoints.discoveryUrl),
+  private val idTokenVerifier: SiwcIdTokenVerifier =
+    SiwcIdTokenVerifier(endpoints.discoveryUrl, expectedIssuer = endpoints.issuer),
   private val clock: () -> Long = System::currentTimeMillis,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val callbackTimeoutMillis: Long = DEFAULT_CALLBACK_TIMEOUT_MILLIS,
@@ -195,7 +196,7 @@ class SiwcSession(
           return failure(SiwcSignInError.BrowserUnavailable)
         }
         try {
-          withTimeout(callbackTimeoutMillis) { server.receive(ioDispatcher) }
+          withTimeout(callbackTimeoutMillis) { server.receive(request.state, ioDispatcher) }
         } catch (_: TimeoutCancellationException) {
           return failure(SiwcSignInError.TimedOut)
         }
@@ -238,6 +239,7 @@ class SiwcSession(
             is TokenResult.Rejected ->
               return@withLock failure(
                 if (exchanged.error == INVALID_GRANT) {
+                  retainedClientId = clientId
                   SiwcSignInError.InvalidGrant
                 } else {
                   SiwcSignInError.TokenRejected(exchanged.statusCode, exchanged.error)
@@ -265,8 +267,9 @@ class SiwcSession(
         ) {
           return@withLock failure(SiwcSignInError.AccountMismatch)
         }
-        // トークン応答に scope が無ければ、コールバックで返った付与スコープを使う。
-        val scope = response.scope ?: callback["scope"]
+        // プランを使えるかは、トークン応答の付与スコープで決める（公式 Sign in の 3）。
+        // コールバックの `scope` はブラウザを通った値なので使わない。
+        val scope = response.scope
         // スコープが足りなくてもサインインは残し、プランを使わない状態にする（公式 Errors and recovery）。
         val registration =
           SiwcCredentials(
@@ -275,6 +278,7 @@ class SiwcSession(
             account = SiwcAccount(identity.issuer, identity.subject, identity.email),
             idToken = idToken,
           )
+        retainedClientId = null
         store.write(
           (saved ?: SiwcStoredState(hostId = request.hostId))
             .copy(hostId = saved?.hostId ?: request.hostId, selectedClientId = clientId, planUsageDeclined = false)
@@ -325,7 +329,11 @@ class SiwcSession(
             if (hasRequiredScope(scope)) AccessTokenResult.Available(response.accessToken)
             else AccessTokenResult.PlanUsageDisabled
           }
-          is TokenResult.Rejected -> requireReauth(saved, stored)
+          // 使えなくなったリフレッシュトークンのときだけ捨てる。`invalid_client`・429 などの
+          // ほかの拒否では資格情報を消さない（公式 Errors and recovery の Refresh errors）。
+          is TokenResult.Rejected ->
+            if (refreshed.error in UNUSABLE_REFRESH_TOKEN_ERRORS) requireReauth(saved, stored)
+            else AccessTokenResult.TemporarilyUnavailable
           is TokenResult.ServerError,
           TokenResult.NetworkError -> AccessTokenResult.TemporarilyUnavailable
         }
@@ -395,6 +403,13 @@ class SiwcSession(
    *
    * 公式の手順に合わせ、識別子は認可を始める前に保存する。
    */
+  /**
+   * 新しい登録のコード交換が `invalid_grant` で失敗したときの、発行済みの client_id。
+   * 次の認可で使い、使われない登録を増やさない（公式 Sign in の 3）。保存はせず、プロセスの間だけ持つ。
+   * [mutex] の中で読み書きする。
+   */
+  private var retainedClientId: String? = null
+
   private fun prepareRequest(requestConsent: Boolean): AuthorizationRequest {
     val saved = store.read()
     val hostId =
@@ -402,7 +417,8 @@ class SiwcSession(
         ?: AuthorizationRequest.newHostId().also { hostId ->
           store.write(saved?.copy(hostId = hostId) ?: SiwcStoredState(hostId = hostId))
         }
-    return AuthorizationRequest.create(hostId, saved?.selected, requestConsent)
+    val registration = saved?.selected ?: retainedClientId?.let { SiwcCredentials(clientId = it, tokens = null) }
+    return AuthorizationRequest.create(hostId, registration, requestConsent)
   }
 
   /**
@@ -436,6 +452,17 @@ class SiwcSession(
   private fun failure(error: SiwcSignInError) = SiwcSignInResult.Failure(error)
 
   companion object {
+    /** リフレッシュトークンがもう使えないことを表す、更新のエラーコード（公式 Errors and recovery）。 */
+    private val UNUSABLE_REFRESH_TOKEN_ERRORS =
+      setOf(
+        "invalid_grant",
+        "invalid_refresh_token",
+        "token_expired",
+        "refresh_token_expired",
+        "refresh_token_invalidated",
+        "refresh_token_reused",
+      )
+
     /** 期限のこの時間前から更新する。解析 1 回（数秒）の途中で切れないよう余裕を取る。 */
     const val REFRESH_MARGIN_MILLIS = 5 * 60 * 1000L
 

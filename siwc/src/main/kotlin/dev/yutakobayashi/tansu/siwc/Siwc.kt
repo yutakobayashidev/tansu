@@ -36,9 +36,21 @@ class SiwcEndpoints(
   val tokenUrl: String,
   /** OpenID Connect の discovery。ID トークンの検証に使う `issuer` と `jwks_uri` をここから読む。 */
   val discoveryUrl: String = DISCOVERY_URL,
+  /** discovery が返すはずの `issuer`。違う値を返す discovery は使わない（OpenID Connect Discovery 4.3）。 */
+  val issuer: String = ISSUER,
 ) {
   companion object {
-    const val DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration"
+    const val ISSUER = "https://auth.openai.com"
+    const val DISCOVERY_URL = "$ISSUER/.well-known/openid-configuration"
+
+    /**
+     * discovery が返したエンドポイントの URL を使ってよいか。`https` だけを使う
+     * （RFC 7009 2、OpenID Connect Discovery 3 の `jwks_uri`）。
+     * discovery 自体が `http` のとき（テストの偽サーバー）だけ `http` も受け付ける。
+     */
+    internal fun isAllowedEndpoint(url: String, discoveryUrl: String): Boolean =
+      url.startsWith("https://") || (!discoveryUrl.startsWith("https://") && url.startsWith("http://"))
+
 
     val Default =
       SiwcEndpoints(
