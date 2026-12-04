@@ -122,7 +122,6 @@ internal data class CardEntity(
   @Embedded val provenance: ProvenanceColumns? = null,
   /**
    * この名刺を最初に保存した時刻（エポックからのミリ秒）。解析し直しても、ほかの名刺をまとめても変えない。
-   * 記録する前に保存した名刺は、解析した時刻を引き継ぐ。それも無ければ `null`。
    */
   @ColumnInfo(name = "created_at") val createdAt: Long? = null,
 )

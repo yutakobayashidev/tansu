@@ -22,6 +22,10 @@ AVD. Report actual results and explicitly identify checks that could not run.
 Select devices explicitly with `adb -s SERIAL`; development and analysis use
 different emulator ports. Read command help before relying on CLI flags.
 
+Until the first release (Issue #113) the Room database has no migrations: when an
+entity changes, bump `version` in `TansuDatabase` and let it recreate the database.
+Saved cards are lost on that upgrade; say so in the PR. Do not add `AutoMigration`s.
+
 ## Analysis
 
 Preserve the original APK and record its provenance, version and SHA-256.

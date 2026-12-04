@@ -78,7 +78,13 @@ class AppContainer(context: Context) {
   }
 
   /** プロセスごとに 1 つだけ開く。[TansuDatabase.build] を参照。 */
-  private val database: TansuDatabase by lazy { TansuDatabase.build(context) }
+  private val database: TansuDatabase by lazy {
+    TansuDatabase.build(context) {
+      // DB を作り直したら、名刺画像の行も消えている。行を失った複製と共有用の写しを消す。
+      File(context.filesDir, SOURCE_IMAGE_DIRECTORY).deleteRecursively()
+      File(context.cacheDir, SHARED_IMAGE_DIRECTORY).deleteRecursively()
+    }
+  }
 
   val cardRepository: CardRepository by lazy {
     CardRepository(
