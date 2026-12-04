@@ -122,15 +122,7 @@ internal data class CardEntity(
   @Embedded val provenance: ProvenanceColumns? = null,
 )
 
-/**
- * `FN` 以外の項目。複数値の `TEL` と `EMAIL` は JSON 配列で 1 列に収める。
- *
- * [fnAlt] はバージョン 4 で加えた列で、それより前に保存した行では `NULL` になる。
- * [orgUnit]・[telCell]・[fax] はバージョン 5 で加えた列（ADR 0010）。それより前の行では `NULL` と空の配列になる。
- * [orgAlt] はバージョン 7 で加えた列（ADR 0012）。
- * [urls]・[social] はバージョン 6 で加えた列（ADR 0011）。URL を 1 つだけ持っていた [legacyUrl]（`url` 列）は
- * 読むだけにし、新しい行では `NULL` を書く。
- */
+/** `FN` 以外の項目。複数の値を持てる項目は、JSON 配列で 1 列に収める。 */
 internal data class DetailsColumns(
   @ColumnInfo(name = "fn_alt") val fnAlt: String?,
   val n: String?,
@@ -143,7 +135,6 @@ internal data class DetailsColumns(
   @ColumnInfo(defaultValue = "[]") val fax: List<String>,
   val email: List<String>,
   val adr: String?,
-  @ColumnInfo(name = "url") val legacyUrl: String?,
   @ColumnInfo(defaultValue = "[]") val urls: List<String>,
   @ColumnInfo(defaultValue = "[]") val social: List<StoredSocialProfile>,
   val note: String?,

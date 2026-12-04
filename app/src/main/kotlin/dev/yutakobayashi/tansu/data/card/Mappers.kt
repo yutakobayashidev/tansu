@@ -97,7 +97,6 @@ private fun CardDetails.toColumns() = DetailsColumns(
   fax = fax.map { it.value },
   email = email.map { it.value },
   adr = adr?.value,
-  legacyUrl = null,
   urls = url.map { it.value },
   social = social.map { StoredSocialProfile(it.service?.value, it.value.value) },
   note = note?.value,
@@ -115,8 +114,7 @@ private fun DetailsColumns.toDomain() = CardDetails.fromRaw(
   fax = fax,
   email = email,
   adr = adr,
-  // 版 6 より前に保存した名刺は、`url` 列の 1 つだけを持つ。
-  url = urls.ifEmpty { listOfNotNull(legacyUrl) },
+  url = urls,
   social = social.mapNotNull { SocialProfile.of(it.service, it.value) },
   note = note,
 )
