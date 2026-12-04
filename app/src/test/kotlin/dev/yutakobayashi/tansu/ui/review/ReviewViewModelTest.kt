@@ -36,8 +36,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -96,13 +98,19 @@ class ReviewViewModelTest {
     credentials = api.credentials
   }
 
+  private val viewModels = mutableListOf<ReviewViewModel>()
+
   @After
   fun tearDown() {
+    // 動いている処理を止めてから DB を閉じる。閉じた DB に触れた例外が、ほかのテストに漏れないようにする。
+    runBlocking {
+      queueScope.coroutineContext.job.cancelAndJoin()
+      viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+    }
     database.close()
     context.deleteDatabase(DATABASE)
     imageDirectory.deleteRecursively()
     Dispatchers.resetMain()
-    queueScope.cancel()
   }
 
   /** 解析の列を動かすスコープ。アプリではプロセスと同じ寿命で、画面を離れても解析が続く。 */
@@ -114,7 +122,7 @@ class ReviewViewModelTest {
   private fun queue() = SequentialAnalysisQueue(folders, runner(), queueScope)
 
   private fun viewModel(queue: AnalysisQueue = queue()): ReviewViewModel =
-    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue)
+    ReviewViewModel(DOCUMENT, isAnalysisReady, folders, cards, queue).also { viewModels += it }
 
   @Test
   fun addingABackAnalyzesTheFrontAndTheBackInOneRequest() = runBlocking {

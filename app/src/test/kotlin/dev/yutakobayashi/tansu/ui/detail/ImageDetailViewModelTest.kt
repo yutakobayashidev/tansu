@@ -1,6 +1,7 @@
 package dev.yutakobayashi.tansu.ui.detail
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisMode
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
@@ -25,8 +26,10 @@ import java.io.File
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -83,8 +86,12 @@ class ImageDetailViewModelTest {
     runBlocking { folders.select(TREE) }
   }
 
+  private val viewModels = mutableListOf<ImageDetailViewModel>()
+
   @After
   fun tearDown() {
+    // 動いている処理を止めてから DB を閉じる。閉じた DB に触れた例外が、ほかのテストに漏れないようにする。
+    runBlocking { viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
     database.close()
     context.deleteDatabase(DATABASE)
     imageDirectory.deleteRecursively()
@@ -249,7 +256,7 @@ class ImageDetailViewModelTest {
   }
 
   private fun viewModel(hash: ContentHash) =
-    ImageDetailViewModel(hash, cards, folders, queue, now = { TAKEN_AT })
+    ImageDetailViewModel(hash, cards, folders, queue, now = { TAKEN_AT }).also { viewModels += it }
 
   /** 列に入れた画像と、どの状態から解析するかを記録する。解析はしない。 */
   private val queue =
