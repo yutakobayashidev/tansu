@@ -76,7 +76,13 @@ internal data class CandidateEntity(
   val position: Int,
   val fn: String?,
   @Embedded val details: DetailsColumns,
+  /** QR コードから読んだ値（ADR 0013）。レビュー画面で印を出すために、候補と一緒に残す。 */
+  @ColumnInfo(name = "qr_values", defaultValue = "[]") val qrValues: List<StoredQrValue> = emptyList(),
 )
+
+/** QR コードから読んだ値 1 つ。[CandidateEntity.qrValues] に JSON 配列で収める。[field] は `CardField` の名前。 */
+@kotlinx.serialization.Serializable
+internal data class StoredQrValue(val field: String, val value: String)
 
 /**
  * 確定した名刺。由来する名刺画像を参照する。

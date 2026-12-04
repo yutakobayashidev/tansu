@@ -15,9 +15,12 @@ import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** ホーム画面に出すフォルダの状態。 */
@@ -65,6 +68,9 @@ sealed interface CaptureUiState {
 
   /** スキャナを開けなかったか、撮った画像を保存できなかった。 */
   data object Failed : CaptureUiState
+
+  /** スキャナを開けなかった（モジュールを取得できないなど）。画像はまだ撮っていない。 */
+  data object ScanFailed : CaptureUiState
 }
 
 class HomeViewModel(
@@ -89,6 +95,10 @@ class HomeViewModel(
 
   /** 「撮影」を出すか。スキャナを使えない端末では出さない。 */
   val canCapture: StateFlow<Boolean> = _canCapture.asStateFlow()
+
+  /** 連続撮影（ADR 0015）などで、解析を待っているか解析中の名刺の枚数。 */
+  val analyzingCount: StateFlow<Int> =
+    analysisQueue.pending.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, analysisQueue.pending.value.size)
 
   private val _capture = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
   val capture: StateFlow<CaptureUiState> = _capture.asStateFlow()
@@ -185,7 +195,7 @@ class HomeViewModel(
 
   /** スキャナを開けなかった。 */
   fun onScanFailed() {
-    _capture.value = CaptureUiState.Failed
+    _capture.value = CaptureUiState.ScanFailed
   }
 
   /**

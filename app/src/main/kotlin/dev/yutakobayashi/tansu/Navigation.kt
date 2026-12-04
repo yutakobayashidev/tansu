@@ -2,9 +2,10 @@ package dev.yutakobayashi.tansu
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.ui.detail.ImageDetailScreen
@@ -16,29 +17,37 @@ import dev.yutakobayashi.tansu.ui.settings.SettingsScreen
 @Composable
 fun MainNavigation() {
   val backStack = rememberNavBackStack(Home)
+  // 画面からの操作は、その画面がいちばん上にあるときだけ受け付ける。二度押しや、閉じている途中の画面からの
+  // 操作で、戻りすぎたり同じ画面を重ねて開いたりしない。
+  fun pop(from: NavKey) {
+    if (backStack.size > 1 && backStack.lastOrNull() == from) backStack.removeLastOrNull()
+  }
+  fun push(from: NavKey, to: NavKey) {
+    if (backStack.lastOrNull() == from) backStack.add(to)
+  }
 
   NavDisplay(
     backStack = backStack,
-    onBack = { backStack.removeLastOrNull() },
+    onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
     // 画面ごとに ViewModel を持たせ、画面を閉じたら破棄する。
     // ないと ViewModel が Activity に残り、設定画面を開き直しても前回の状態が出る。
     entryDecorators =
       listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
     entryProvider =
       entryProvider {
-        entry<Home> {
+        entry<Home> { key ->
           HomeScreen(
-            onOpenSettings = { backStack.add(Settings) },
-            onOpenImage = { backStack.add(Review(it.uri, it.displayName)) },
-            onOpenSavedImages = { backStack.add(SavedImages) },
+            onOpenSettings = { push(key, Settings) },
+            onOpenImage = { push(key, Review(it.uri, it.displayName)) },
+            onOpenSavedImages = { push(key, SavedImages) },
           )
         }
         entry<Review> { key ->
           ReviewScreen(
             documentUri = key.documentUri,
             displayName = key.displayName,
-            onBack = { backStack.removeLastOrNull() },
-            onOpenSettings = { backStack.add(Settings) },
+            onBack = { pop(key) },
+            onOpenSettings = { push(key, Settings) },
             // レビュー画面を画像詳細に置き換え、戻るとフォルダの一覧に戻るようにする。
             onOpenDetail = { hash ->
               if (backStack.lastOrNull() == key) {
@@ -48,16 +57,16 @@ fun MainNavigation() {
             },
           )
         }
-        entry<SavedImages> {
+        entry<SavedImages> { key ->
           SavedImagesScreen(
-            onBack = { backStack.removeLastOrNull() },
-            onOpenImage = { backStack.add(ImageDetail(it.value)) },
+            onBack = { pop(key) },
+            onOpenImage = { push(key, ImageDetail(it.value)) },
           )
         }
         entry<ImageDetail> { key ->
-          ImageDetailScreen(sourceImage = ContentHash(key.contentHash), onBack = { backStack.removeLastOrNull() })
+          ImageDetailScreen(sourceImage = ContentHash(key.contentHash), onBack = { pop(key) })
         }
-        entry<Settings> { SettingsScreen(onBack = { backStack.removeLastOrNull() }) }
+        entry<Settings> { key -> SettingsScreen(onBack = { pop(key) }) }
       },
   )
 }

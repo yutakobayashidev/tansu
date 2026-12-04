@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,6 +161,33 @@ class TansuDatabaseMigrationTest {
     dao.insertTwoSided(TwoSidedCardEntity(HASH, BACK_HASH))
     assertEquals(BACK_HASH, dao.backOf(HASH))
     assertEquals(listOf(TwoSidedCardEntity(HASH, BACK_HASH)), dao.twoSided(listOf(BACK_HASH)))
+  }
+
+  /** ADR 0013: `qr_values` 列を加える前（版 8）の候補は、QR の印なしで読める。 */
+  @Test
+  fun candidatesSavedInVersion8HaveNoQrValues() = runTest {
+    createDatabase(version = 8) { db ->
+      db.insertOrThrow("source_image", null, ContentValues().apply {
+        put("content_hash", HASH)
+        put("copied_file", HASH)
+      })
+      db.insertOrThrow("analysis", null, ContentValues().apply {
+        put("source_image", HASH)
+        put("status", StoredAnalysisStatus.AWAITING_REVIEW.name)
+        put("candidate_count", 1)
+      })
+      db.insertOrThrow("candidate", null, emptyDetails().apply {
+        put("source_image", HASH)
+        put("position", 0)
+        put("fn", "山田 太郎")
+      })
+    }
+
+    val dao = TansuDatabase.build(context, DATABASE).also { database = it }.cardDao()
+
+    val candidate = dao.candidates(HASH).single().toDomain()
+    assertEquals("山田 太郎", candidate.fn?.value)
+    assertTrue(candidate.qrValues.isEmpty())
   }
 
   /** [version] の schema の表と索引を作り、Room が記録する版と識別ハッシュを書いてから [seed] で行を入れる。 */

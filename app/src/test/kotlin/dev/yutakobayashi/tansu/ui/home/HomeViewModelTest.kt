@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
+import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.capture.FakeDocumentScanner
 import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
@@ -122,6 +123,14 @@ class HomeViewModelTest {
 
     assertFalse(viewModel.canCapture.value)
     assertEquals(CaptureUiState.ScannerUnavailable, viewModel.capture.value)
+  }
+
+  @Test
+  fun scannerThatCouldNotOpenIsDistinctFromASaveFailure() = runBlocking {
+    viewModel.onScanFailed()
+
+    assertEquals(CaptureUiState.ScanFailed, viewModel.capture.value)
+    assertTrue(viewModel.canCapture.value)
   }
 
   @Test
@@ -268,8 +277,9 @@ class HomeViewModelTest {
   private class RecordingAnalysisQueue : AnalysisQueue {
     val enqueued = mutableListOf<String>()
     override val pending = MutableStateFlow(emptySet<String>())
+    override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
-    override fun enqueue(documentUri: String) {
+    override fun enqueue(documentUri: String, retryFailed: Boolean) {
       enqueued += documentUri
       pending.value = pending.value + documentUri
     }

@@ -96,7 +96,6 @@ fun ReviewScreen(
       isAnalysisReady = container.authMethodSelection.isReady,
       folders = container.folderRepository,
       cards = container.cardRepository,
-      runner = container.analysisRunner,
       analysisQueue = container.analysisQueue,
     )
   }

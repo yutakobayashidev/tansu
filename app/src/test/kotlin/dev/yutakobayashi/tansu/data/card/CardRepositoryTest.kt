@@ -6,9 +6,12 @@ import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.CardDetails
+import dev.yutakobayashi.tansu.domain.CardField
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.ImageProgress
+import dev.yutakobayashi.tansu.domain.PropertyValue
+import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -149,6 +152,22 @@ class CardRepositoryTest {
     repository.recordReadResult(hash, candidates)
 
     assertEquals(AnalysisStatus.AwaitingReview(candidates), repository.analysis(hash)!!.status)
+  }
+
+  @Test
+  fun readResultKeepsTheValuesReadFromTheQrCode() = runTest {
+    // ADR 0013: 確認待ちの候補を読み直しても、QR から読んだ値の印が残る（連続撮影の列で解析した名刺も同じ）。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    val email = PropertyValue.of("taro@example.com")!!
+    val fromQr = candidate(hash, "山田 太郎").copy(qrValues = setOf(QrValue(CardField.Email, email)))
+    repository.startAnalysis(hash)
+
+    repository.recordReadResult(hash, listOf(fromQr))
+    restartProcess()
+
+    val stored = (repository.analysis(hash)!!.status as AnalysisStatus.AwaitingReview).candidates.single()
+    assertTrue(stored.isFromQr(CardField.Email, email))
+    assertFalse(stored.isFromQr(CardField.Fn, PropertyValue.of("山田 太郎")!!))
   }
 
   @Test

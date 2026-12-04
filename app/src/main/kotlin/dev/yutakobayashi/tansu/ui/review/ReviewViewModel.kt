@@ -4,8 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.yutakobayashi.tansu.data.analysis.AnalysisFailure
 import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
-import dev.yutakobayashi.tansu.data.analysis.AnalysisRunResult
-import dev.yutakobayashi.tansu.data.analysis.AnalysisRunner
+import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.domain.Analysis
@@ -13,7 +12,6 @@ import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ReadResultReview
-import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,9 +69,8 @@ class ReviewViewModel(
   private val isAnalysisReady: StateFlow<Boolean>,
   private val folders: FolderRepository,
   private val cards: CardRepository,
-  private val runner: AnalysisRunner,
-  /** 連続撮影の解析の列（ADR 0015）。列にある画像は、解析ボタンで送り直さず、列の解析を待つ。 */
-  private val analysisQueue: AnalysisQueue = AnalysisQueue.None,
+  /** 解析を実行する列。解析ボタンも連続撮影（ADR 0015）も、この列に入れて結果を待つ。 */
+  private val analysisQueue: AnalysisQueue,
 ) : ViewModel() {
   /** 選んだ認証方式が解析に使える状態か。使えなければ解析ボタンを無効にする（AC13）。 */
   val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
@@ -101,61 +98,72 @@ class ReviewViewModel(
           return
         }
     _backImage.value = folders.backImage(hash)
-    // 連続撮影の列にあれば、列の解析が終わるのを待ってから結果を読む（ADR 0015）。
-    if (documentUri in analysisQueue.pending.value) {
-      _state.value = ReviewUiState.Analyzing
-      analysisQueue.pending.first { documentUri !in it }
-    }
-    val analysis = cards.analysis(hash)
-    if (analysis != null) sourceImage = hash
-    _state.value = analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
+    showResult(hash, justAnalyzed = false)
   }
 
-  /** 画像を取り込み、解析を 1 回実行する。解析前か失敗後でなければ何もしない。 */
-  fun analyze() {
-    if (_state.value !is ReviewUiState.NotAnalyzed || !isAnalysisReady.value) return
-    if (documentUri in analysisQueue.pending.value) return
-    _state.value = ReviewUiState.Analyzing
-    viewModelScope.launch {
-      val analysis =
-        try {
-          sourceImage?.let { cards.analysis(it) } ?: folders.import(documentUri)
-        } catch (_: IOException) {
-          _state.value = ReviewUiState.Unavailable
-          return@launch
-        } catch (_: SecurityException) {
-          _state.value = ReviewUiState.Unavailable
-          return@launch
-        }
-      sourceImage = analysis.sourceImage
-      // 同じ内容の画像を既に解析していれば、送り直さずにその結果を出す。
-      when (analysis.status) {
-        AnalysisStatus.NotAnalyzed, AnalysisStatus.Failed -> Unit
-        else -> {
-          _state.value = analysis.toUiState()
-          return@launch
-        }
+  /**
+   * 列の解析が終わるのを待ってから、[hash] の解析の結果を出す。
+   *
+   * この画像が列に無くても、同じ内容の別の画像を列が解析している間は `解析中` なので、列が進むたびに読み直す。
+   *
+   * @param justAnalyzed 解析ボタンを押した直後か。画像を読めなかったことは、そのときだけ出す。
+   *   開き直したときは解析ボタンを出し、解析し直せるようにする。
+   */
+  private suspend fun showResult(hash: ContentHash, justAnalyzed: Boolean) {
+    while (true) {
+      val pending = analysisQueue.pending.value
+      if (documentUri in pending) {
+        _state.value = ReviewUiState.Analyzing
+        analysisQueue.pending.first { documentUri !in it }
+        continue
       }
-      importBack(analysis.sourceImage)
-      _state.value =
-        when (val result = runner.run(analysis.sourceImage)) {
-          is AnalysisRunResult.Read -> ReviewUiState.Reviewing(ReadResultReview.of(result.candidates))
-          is AnalysisRunResult.Failed -> ReviewUiState.NotAnalyzed(Failure.Analysis(result.failure))
-          AnalysisRunResult.NotConfigured -> ReviewUiState.NotAnalyzed(Failure.NotConfigured)
+      val analysis = cards.analysis(hash)
+      if (analysis != null) sourceImage = hash
+      if (analysis?.status == AnalysisStatus.Analyzing) {
+        val current = analysisQueue.pending.value
+        if (current.isNotEmpty()) {
+          _state.value = ReviewUiState.Analyzing
+          analysisQueue.pending.first { it != current }
+          continue
         }
+        // 読んでいる間に列が空いた。状態が古いかもしれないので読み直す。
+        if (pending.isNotEmpty()) continue
+      }
+      // 列が覚えている理由は、解析がまだ進んでいないときだけ使う。同じ内容の別の画像で解析が進んでいれば、その結果を出す。
+      val unresolved = analysis == null || analysis.status == AnalysisStatus.NotAnalyzed || analysis.status == AnalysisStatus.Failed
+      val failure = analysisQueue.failures.value[documentUri].takeIf { unresolved }
+      _state.value =
+        when (failure) {
+          QueuedAnalysisFailure.Unavailable ->
+            if (justAnalyzed) ReviewUiState.Unavailable else ReviewUiState.NotAnalyzed(Failure.Unknown)
+          QueuedAnalysisFailure.NotConfigured -> ReviewUiState.NotAnalyzed(Failure.NotConfigured)
+          QueuedAnalysisFailure.Unexpected -> ReviewUiState.NotAnalyzed(Failure.Unknown)
+          is QueuedAnalysisFailure.Analysis -> ReviewUiState.NotAnalyzed(Failure.Analysis(failure.reason))
+          null -> analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
+        }
+      return
     }
   }
 
   /**
-   * 両面の名刺の表なら、裏を取り込んで表と一緒に解析できるようにする（ADR 0014）。
+   * 解析の列に入れ、結果を待つ。解析前か失敗後でなければ何もしない。
    *
-   * 裏を読めなければ取り込まず、表だけを解析する。表は読めているので、解析そのものは止めない。
+   * 解析は列が 1 回だけ実行する（AC2）。画面を離れても解析は続き、結果は `確認待ち` として残る。
    */
-  private suspend fun importBack(front: ContentHash) {
-    try {
-      folders.importBack(front)
-    } catch (_: IOException) {
-    } catch (_: SecurityException) {
+  fun analyze() {
+    if (_state.value !is ReviewUiState.NotAnalyzed || !isAnalysisReady.value) return
+    _state.value = ReviewUiState.Analyzing
+    analysisQueue.enqueue(documentUri, retryFailed = true)
+    viewModelScope.launch {
+      val hash =
+        sourceImage
+          ?: folders.contentHash(documentUri)
+          ?: run {
+            analysisQueue.pending.first { documentUri !in it }
+            _state.value = ReviewUiState.Unavailable
+            return@launch
+          }
+      showResult(hash, justAnalyzed = true)
     }
   }
 
@@ -185,8 +193,7 @@ class ReviewViewModel(
   private fun Analysis.toUiState(): ReviewUiState =
     when (val status = status) {
       AnalysisStatus.NotAnalyzed -> ReviewUiState.NotAnalyzed()
-      // 解析は ViewModel の寿命の中で終わる。中断されれば `失敗` になるので、ここで見えるのは
-      // 別の画面から同じ内容の画像を解析している最中に限られる。
+      // 列が空なのに `解析中` なのは、記録の直前に止まった解析だけである。次に DB を開くと `失敗` になる（AC8）。
       AnalysisStatus.Analyzing -> ReviewUiState.Analyzing
       is AnalysisStatus.AwaitingReview -> ReviewUiState.Reviewing(ReadResultReview.of(status.candidates))
       AnalysisStatus.Completed -> ReviewUiState.AlreadyCompleted(sourceImage)

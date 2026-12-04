@@ -19,7 +19,7 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     FolderImageHashEntity::class,
     TwoSidedCardEntity::class,
   ],
-  version = 8,
+  version = 9,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
@@ -33,6 +33,8 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     AutoMigration(from = 6, to = 7),
     // 両面の名刺の表と裏の組（`two_sided_card`）の表を足す（ADR 0014）。既存の名刺画像はどれも片面として読める。
     AutoMigration(from = 7, to = 8),
+    // 候補に、QR コードから読んだ値（`qr_values`）の列を足す（ADR 0013）。既存の候補は印なしで読める。
+    AutoMigration(from = 8, to = 9),
   ],
 )
 @TypeConverters(Converters::class)
