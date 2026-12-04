@@ -181,6 +181,36 @@ class ReviewViewModelTest {
   }
 
   @Test
+  fun savingOffersTheNextImageAwaitingReview() = runBlocking {
+    // 連続撮影でたまった確認待ちを、1 枚ずつ続けて確認できる。
+    access.documents += FakeDocument.of(TREE, OTHER_NAME, 2, OTHER_IMAGE)
+    folders.select(TREE)
+    val queue = queue()
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    api.enqueue(AnalysisFixture.EnglishSingle)
+    queue.enqueue(DOCUMENT)
+    queue.enqueue(OTHER_DOCUMENT)
+    withContext(Dispatchers.Default) { withTimeout(5_000) { queue.pending.first { it.isEmpty() } } }
+
+    val first = viewModel(queue).also { it.await { state -> state is ReviewUiState.Reviewing } }
+    first.saveAndAwait()
+
+    assertEquals(OTHER_DOCUMENT, first.nextToReview.value?.uri)
+  }
+
+  @Test
+  fun savingTheLastImageAwaitingReviewOffersNothing() = runBlocking {
+    folders.select(TREE)
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    viewModel.analyzeAndReview()
+
+    viewModel.saveAndAwait()
+
+    assertNull(viewModel.nextToReview.value)
+  }
+
+  @Test
   fun queueAnalyzesACompletedImageAgainOnlyWhenAsked() = runBlocking {
     // ADR 0016: 裏を足したときだけ、保存済みの画像を解析し直す。保存済みの名刺は残す。
     val queue = queue()
