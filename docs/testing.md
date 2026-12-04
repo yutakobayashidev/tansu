@@ -133,6 +133,19 @@ Maestro flows:
    android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/capture.yaml
    ```
 
+   The QR flow (ADR 0013) has its own setup, which pushes one fictional card
+   with a vCard QR code. The fake reading misreads the email and drops the
+   mobile number and URL; the flow checks that the QR values replace them and
+   carry the 「QR」 mark. The development AVD has no Play Store and cannot
+   download the ML Kit barcode model, so the flow also replaces the QR scanner
+   with one that returns the card's vCard (`qr=card-qr`). Without the model,
+   analysis continues without QR values:
+
+   ```bash
+   .maestro/setup-qr.sh emulator-5554
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/qr-overlay.yaml
+   ```
+
    The import flow (AC14, AC19) runs the whole path in one flow: API key
    settings, folder selection, analysis, save, and vCard sharing. It uses the
    same setup, analyzes `card-c.jpg`, and saves three screenshots to the
