@@ -7,8 +7,10 @@ import dev.yutakobayashi.tansu.domain.PropertyValue
  *
  * - 文字コードは UTF-8（BOM なし）、行末は CRLF
  * - `,`・`"`・CR・LF を含む値は `"` で囲み、`"` は `""` にする
- * - 複数値の電話番号と `EMAIL` は `;` で区切って 1 セルにまとめる（ADR 0004）
+ * - 複数の値を持てる列（`tel`・`tel_cell`・`fax`・`email`・`url`・`social`）は、値を `;` で区切って 1 セルにまとめる。
+ *   値の中の `\` は `\\`、`;` は `\;` と書き、区切りと見分けられるようにする（ADR 0004）
  * - 値の無い項目は空のセルにする
+ * - 値は印字どおりに出す。先頭が `=`・`+`・`-`・`@` の値にも、表計算ソフト向けの `'` は足さない（ADR 0004）
  */
 internal object CsvWriter {
   /** 列名と並び順は公開契約として固定する（ADR 0004・ADR 0008・ADR 0010・ADR 0011・ADR 0012）。 */
@@ -40,15 +42,17 @@ internal object CsvWriter {
       details.orgAlt.orEmpty(),
       details.orgUnit.orEmpty(),
       details.title.orEmpty(),
-      details.tel.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
-      details.telCell.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
-      details.fax.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
-      details.email.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
+      multi(details.tel),
+      multi(details.telCell),
+      multi(details.fax),
+      multi(details.email),
       details.adr.orEmpty(),
-      details.url.joinToString(MULTI_VALUE_SEPARATOR) { it.value },
-      // サービス名があれば `サービス名=値` にする。サービス名に `=` は入らないので、最初の `=` で分けられる。
+      multi(details.url),
+      // サービス名があれば `サービス名=値` にする。サービス名の `=` は `\=` と書くので、エスケープされていない
+      // 最初の `=` で分けられる。サービス名の無い値は、値の中の `=` をすべて `\=` と書き、サービス名付きと区別する。
       details.social.joinToString(MULTI_VALUE_SEPARATOR) { profile ->
-        profile.service?.let { "${it.value}=${profile.value.value}" } ?: profile.value.value
+        val value = escape(profile.value.value)
+        profile.service?.let { "${escape(it.value).replace("=", "\\=")}=$value" } ?: value.replace("=", "\\=")
       },
       details.note.orEmpty(),
       export.sourceImage.value,
@@ -66,6 +70,12 @@ internal object CsvWriter {
     } else {
       field
     }
+
+  /** 複数の値を 1 セルにまとめる。 */
+  private fun multi(values: List<PropertyValue>): String = values.joinToString(MULTI_VALUE_SEPARATOR) { escape(it.value) }
+
+  /** 複数の値を持てるセルの中の 1 つの値。`\` と区切りの `;` をエスケープする。 */
+  private fun escape(value: String): String = value.replace("\\", "\\\\").replace(";", "\\;")
 
   private fun PropertyValue?.orEmpty(): String = this?.value.orEmpty()
 }

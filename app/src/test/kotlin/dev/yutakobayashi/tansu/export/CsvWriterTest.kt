@@ -75,6 +75,42 @@ class CsvWriterTest {
     )
   }
 
+  /** ADR 0004: 複数の値を持てる列では、値の中の `\` と `;` をエスケープし、区切りの `;` と見分けられるようにする。 */
+  @Test
+  fun escapesSeparatorsInsideMultiValueCells() {
+    val card =
+      dev.yutakobayashi.tansu.domain.Card.of(
+        uid = ExportFixtures.uid(1),
+        fn = dev.yutakobayashi.tansu.domain.PropertyValue.of("見本 花子")!!,
+        details =
+          dev.yutakobayashi.tansu.domain.CardDetails.fromRaw(
+            tel = listOf("03-0000-0000;ext=12", "03-0000-0002"),
+            url = listOf("https://example.com/a;b", """C:\path"""),
+            note = "a;b",
+          ).copy(
+            social =
+              listOfNotNull(
+                dev.yutakobayashi.tansu.domain.SocialProfile.of("A=B", "x;y=z"),
+                dev.yutakobayashi.tansu.domain.SocialProfile.of(null, "https://example.com/?q=1"),
+              )
+          ),
+      )
+    val text = String(ExportFormat.Csv.write(listOf(ExportCard(card, hash('a')))), Charsets.UTF_8)
+
+    assertEquals(
+      HEADER +
+        "urn:uuid:00000000-0000-4000-8000-000000000001,見本 花子,,,,,,," +
+        """03-0000-0000\;ext=12;03-0000-0002,,,,,""" +
+        """https://example.com/a\;b;C:\\path,""" +
+        """A\=B=x\;y=z;https://example.com/?q\=1,""" +
+        // 値を 1 つしか持てない列はエスケープしない。
+        "a;b," +
+        "a".repeat(64) +
+        "\r\n",
+      text,
+    )
+  }
+
   /** ADR 0008: 併記された氏名は `fn` の直後の `fn_alt` 列に入る。 */
   @Test
   fun writesAlternateNameRightAfterFn() {
