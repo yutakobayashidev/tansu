@@ -9,7 +9,7 @@ sheet. Analysis uses one of two auth methods:
 - **API key (BYO)**: any OpenAI-compatible API, via Chat Completions. Always
   available.
 - **Sign in with ChatGPT (SIWC)**: the user's ChatGPT plan, via the Responses
-  API. Behind a build-time flag that is off by default.
+  API. Behind a build-time flag that is on by default.
 
 Domain terms are in [GLOSSARY.md](GLOSSARY.md) and decisions in
 [docs/adr](docs/adr).
@@ -40,13 +40,14 @@ The pinned SDK is API 36 with Build Tools 36.0.0. The app uses
 ## Sign in with ChatGPT
 
 SIWC lives in the `siwc/` module, and `app` depends on it only when the Gradle
-property `tansu.siwc` is `true`. The default in `gradle.properties` is
-`false`, so a plain build contains no SIWC code, screens or strings
-([ADR 0006](docs/adr/0006-siwc-feature-flag-via-gradle-property.md)). CI
-builds both ways:
+property `tansu.siwc` is `true`
+([ADR 0006](docs/adr/0006-siwc-feature-flag-via-gradle-property.md)). It is on
+by default ([ADR 0009](docs/adr/0009-enable-siwc-by-default.md)). A build with
+`-Ptansu.siwc=false` contains no SIWC code, screens or strings, for example to
+ship BYO only if the SIWC terms change. CI builds both ways:
 
 ```bash
-android-dev gradle -Ptansu.siwc=true assembleDebug testDebugUnitTest lintDebug
+android-dev gradle -Ptansu.siwc=false assembleDebug testDebugUnitTest lintDebug
 ```
 
 With the flag on, the settings screen lets the user choose the auth method,
