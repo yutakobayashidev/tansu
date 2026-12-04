@@ -69,6 +69,10 @@ enum class DuplicateStrength {
 }
 
 /** 保存済みの名刺のうち、同じ人かもしれない 1 件と、そう考えた理由。 */
+/** 氏名が一致することを示す理由。メールや携帯番号だけの一致は、共有の連絡先を持つ別の人でも起きる。 */
+val Set<DuplicateReason>.includeName: Boolean
+  get() = any { it == DuplicateReason.NameAndOrganization || it == DuplicateReason.Name || it == DuplicateReason.NameVariant }
+
 data class DuplicateMatch(val card: Card, val strength: DuplicateStrength, val reasons: Set<DuplicateReason>)
 
 /** 保存済みの名刺どうしの、同じ人かもしれない組。 */
@@ -198,7 +202,7 @@ object CardMerge {
         telCell = union(old.telCell, new.telCell) { phoneKey(it.value) ?: it.value },
         email = union(old.email, new.email) { DuplicateKeys.email(it.value) ?: it.value },
         url = union(old.url, new.url) { it.value },
-        social = (old.social + new.social).distinctBy { it.value.value },
+        social = (old.social + new.social).distinctBy { it.service?.value to it.value.value },
         note =
           when {
             old.note == null -> new.note

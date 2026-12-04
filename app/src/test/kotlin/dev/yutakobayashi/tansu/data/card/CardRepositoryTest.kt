@@ -644,6 +644,75 @@ class CardRepositoryTest {
   }
 
   @Test
+  fun purgingAnImageWhoseCardsShareAMergedImageDeletesItOnce() = runTest {
+    // 同じ写真の 2 件の名刺が、同じ名刺画像をまとめていても、写真ごと消せる。
+    val (first, saved) = saveCards(IMAGE, "山田 太郎", "佐藤 花子")
+    val second = repository.import(ByteArrayInputStream(OTHER_IMAGE)).sourceImage
+    repository.startAnalysis(second)
+    repository.recordReadResult(second, listOf(candidate(second, "山田 太郎"), candidate(second, "佐藤 花子")))
+    repository.completeReview(second, emptyList(), merges = saved)
+
+    repository.purge(first)
+
+    assertTrue(repository.savedCards().isEmpty())
+    assertNull(repository.sourceImage(first))
+    assertNull(repository.sourceImage(second))
+  }
+
+  @Test
+  fun deletingOneCardReportsThatCardsRemainEvenWhenItsMergedImageIsDiscarded() = runTest {
+    val (first, saved) = saveCards(IMAGE, "山田 太郎", "佐藤 花子")
+    val (_, absorbed) = saveCards(OTHER_IMAGE, "山田 太郎")
+    repository.mergeCards(saved[0], absorbed[0].uid)
+
+    assertEquals(CardDeletionOutcome.CardsRemain, repository.deleteCard(first, saved[0].uid))
+  }
+
+  @Test
+  fun keptSeparateOfAReanalyzedCardIsRememberedWithTheUidThatIsStored() = runTest {
+    // 解析し直した名刺は前の UID を引き継ぐ。「別人」の組も、その UID で覚える。
+    val (first, old) = saveCards(IMAGE, "山田 太郎")
+    val (_, other) = saveCards(OTHER_IMAGE, "山田 太郎")
+    repository.startAnalysis(first, again = true)
+    val candidate = candidate(first, "山田 太郎")
+    repository.recordReadResult(first, listOf(candidate))
+    val card = (candidate.confirm() as ConfirmationResult.Confirmed).card
+
+    repository.completeReview(first, listOf(card), keptSeparate = listOf(card.uid to other[0].uid))
+
+    assertEquals(setOf(setOf(old[0].uid, other[0].uid)), repository.keptSeparate())
+  }
+
+  @Test
+  fun reanalyzedCandidateIsNotMatchedAgainstACardKeptSeparateFromThePreviousCard() = runTest {
+    val (first, old) = saveCards(IMAGE, "山田 太郎")
+    val (_, other) = saveCards(OTHER_IMAGE, "山田 太郎")
+    val finder = DuplicateFinder(repository)
+    assertEquals(other[0].uid, finder.matches(first, listOf(candidate(first, "山田 太郎"))).getValue(0).card.uid)
+
+    repository.keepSeparate(old[0].uid, other[0].uid)
+
+    assertTrue(finder.matches(first, listOf(candidate(first, "山田 太郎"))).isEmpty())
+  }
+
+  @Test
+  fun reanalysisThatMergesIntoOneCardKeepsTheImagesTheReplacedCardHadMerged() = runTest {
+    // 解析し直した結果をほかの名刺にまとめても、置き換わる名刺がまとめていた写真は残す。
+    val third = ByteArray(1024) { (it * 7 % 239).toByte() }
+    val (first, replaced) = saveCards(IMAGE, "山田 太郎")
+    val (second, absorbed) = saveCards(OTHER_IMAGE, "山田 太郎")
+    repository.mergeCards(replaced[0], absorbed[0].uid)
+    val (_, target) = saveCards(third, "山田 太郎")
+    repository.startAnalysis(first, again = true)
+    repository.recordReadResult(first, listOf(candidate(first, "山田 太郎")))
+
+    repository.completeReview(first, emptyList(), merges = target)
+
+    assertEquals(listOf(target[0].uid), repository.savedCards().map { it.card.uid })
+    assertEquals(setOf(first, second), repository.mergedImages(target[0].uid).mapTo(HashSet()) { it.contentHash })
+  }
+
+  @Test
   fun keptSeparatePairsSurviveARestart() = runTest {
     val (_, a) = saveCards(IMAGE, "山田 太郎")
     val (_, b) = saveCards(OTHER_IMAGE, "山田 太郎")

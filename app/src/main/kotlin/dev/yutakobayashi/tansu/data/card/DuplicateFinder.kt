@@ -23,9 +23,16 @@ class DuplicateFinder(private val cards: CardRepository) {
    * 同じ名刺画像から保存済みの名刺は比べない。解析し直した結果は、それらを置き換えるため。
    */
   suspend fun matches(sourceImage: ContentHash, candidates: List<Candidate>): Map<Int, DuplicateMatch> {
-    val saved = cards.savedCards().filter { it.sourceImage != sourceImage }.map { it.card }
-    if (saved.isEmpty()) return emptyMap()
+    val all = cards.savedCards()
     val keptSeparate = cards.keptSeparate()
+    // 解析し直した候補は、この名刺画像の保存済みの名刺を置き換える。その名刺と「別人」と答えた相手は、候補にも出さない。
+    val previous = all.filter { it.sourceImage == sourceImage }.map { it.card.uid }
+    val saved =
+      all
+        .filter { it.sourceImage != sourceImage }
+        .map { it.card }
+        .filter { other -> previous.none { setOf(it, other.uid) in keptSeparate } }
+    if (saved.isEmpty()) return emptyMap()
     return buildMap {
       candidates.forEachIndexed { index, candidate ->
         val card = (candidate.confirm(Uid.random()) as? ConfirmationResult.Confirmed)?.card ?: return@forEachIndexed

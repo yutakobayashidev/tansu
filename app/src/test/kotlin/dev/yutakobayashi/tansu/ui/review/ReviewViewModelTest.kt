@@ -584,6 +584,39 @@ class ReviewViewModelTest {
   }
 
   @Test
+  fun sharedEmailWithADifferentNameIsNotMergedByDefault() = runBlocking {
+    // メールが同じでも氏名が違えば、共有の連絡先を持つ別の人かもしれない。既定ではまとめない。
+    val other = cards.import(ByteArrayInputStream(OTHER_IMAGE)).sourceImage
+    cards.startAnalysis(other)
+    val colleague =
+      Candidate.fromRaw(other, fn = "佐藤 花子", details = CardDetails.fromRaw(email = listOf("taro.yamada@example.co.jp")))
+    cards.recordReadResult(other, listOf(colleague))
+    cards.completeReview(other, listOf((colleague.confirm() as ConfirmationResult.Confirmed).card))
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+
+    val reviewing = viewModel.analyzeAndReview()
+
+    assertEquals(DuplicateChoice.Separate, reviewing.duplicateChoice(0))
+    viewModel.saveAndAwait()
+    assertEquals(2, cards.savedCards().size)
+    assertTrue(cards.keptSeparate().isEmpty())
+  }
+
+  @Test
+  fun openingAnImageMergedIntoAnotherCardLeadsToThatCardsImageDetail() = runBlocking {
+    val earlier = saveEarlierCard()
+    val first = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    first.analyzeAndReview()
+    first.saveAndAwait()
+
+    val reopened = viewModel().await { it !is ReviewUiState.Loading }
+
+    assertEquals(ReviewUiState.AlreadyCompleted(cards.savedCards().single { it.card.uid == earlier.uid }.sourceImage), reopened)
+  }
+
+  @Test
   fun choosingSeparateSavesBothCardsAndRemembersTheAnswer() = runBlocking {
     val earlier = saveEarlierCard()
     val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }

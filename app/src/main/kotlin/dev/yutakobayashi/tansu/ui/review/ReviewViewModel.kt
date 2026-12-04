@@ -20,6 +20,7 @@ import dev.yutakobayashi.tansu.domain.CardMerge
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.DuplicateMatch
 import dev.yutakobayashi.tansu.domain.DuplicateStrength
+import dev.yutakobayashi.tansu.domain.includeName
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ReadResultReview
 import dev.yutakobayashi.tansu.domain.Uid
@@ -69,7 +70,7 @@ sealed interface ReviewUiState {
   ) : ReviewUiState {
     /** [index] の候補の、重複の扱い。重複が無ければ `null`。 */
     fun duplicateChoice(index: Int): DuplicateChoice? =
-      duplicates[index]?.let { choices[index] ?: DuplicateChoice.defaultFor(it.strength) }
+      duplicates[index]?.let { choices[index] ?: DuplicateChoice.defaultFor(it) }
   }
 
   /** レビューを終えた。画面を閉じる。 */
@@ -91,9 +92,13 @@ enum class DuplicateChoice {
   Separate;
 
   companion object {
-    /** 根拠が強ければまとめ、弱ければ別に保存するのを既定にする。 */
-    fun defaultFor(strength: DuplicateStrength): DuplicateChoice =
-      if (strength == DuplicateStrength.Likely) MergeWithNewAffiliation else Separate
+    /**
+     * 根拠が強く、氏名も一致するときだけ、まとめるのを既定にする。
+     *
+     * メールや携帯番号が同じでも氏名が違えば、連絡先を共有する別の人かもしれない。利用者が選ぶまで、まとめない。
+     */
+    fun defaultFor(match: DuplicateMatch): DuplicateChoice =
+      if (match.strength == DuplicateStrength.Likely && match.reasons.includeName) MergeWithNewAffiliation else Separate
   }
 }
 
@@ -220,7 +225,10 @@ class ReviewViewModel(
           null -> analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
         }.let { state ->
           // 解析し直した結果なら、保存で置き換わる名刺の件数を添える。
-          if (state is ReviewUiState.Reviewing) {
+          if (state is ReviewUiState.AlreadyCompleted && cards.cards(hash).isEmpty()) {
+            // ほかの名刺にまとめた名刺画像（ADR 0019）は名刺を持たない。まとめ先の画像詳細を開く。
+            ReviewUiState.AlreadyCompleted(cards.mergedInto(hash) ?: hash)
+          } else if (state is ReviewUiState.Reviewing) {
             state.copy(
               replaces = cards.cards(hash).size,
               duplicates = duplicates.matches(hash, state.review.candidates.map { it.candidate }),

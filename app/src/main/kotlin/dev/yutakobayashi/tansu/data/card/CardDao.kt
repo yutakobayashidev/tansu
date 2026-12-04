@@ -97,6 +97,13 @@ internal interface CardDao {
   @Query("SELECT source_image FROM card_merged_image WHERE uid = :uid ORDER BY rowid")
   suspend fun mergedImages(uid: String): List<String>
 
+  /** 名刺画像 [sourceImage] をつないでいる名刺の、名刺画像。 */
+  @Query(
+    "SELECT c.source_image FROM card_merged_image m JOIN card c ON c.uid = m.uid " +
+      "WHERE m.source_image = :sourceImage ORDER BY m.rowid"
+  )
+  suspend fun imagesMergedInto(sourceImage: String): List<String>
+
   @Query("SELECT COUNT(*) FROM card_merged_image WHERE source_image = :sourceImage")
   suspend fun mergedImageCount(sourceImage: String): Int
 

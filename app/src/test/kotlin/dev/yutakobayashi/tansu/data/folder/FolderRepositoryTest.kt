@@ -491,6 +491,24 @@ class FolderRepositoryTest {
   }
 
   @Test
+  fun deletingCompletelyAlsoRemovesTheFolderImagesOfCardsMergedIntoIt() = runTest {
+    // ADR 0019: まとめた名刺を写真ごと消すと、まとめた側の写真もフォルダから消える。残ると未解析として出てしまう。
+    repository.select(TREE)
+    val saved = repository.saveCapture(listOf(fakePage(COMPLETED)), TAKEN_AT)
+    repository.saveCapture(listOf(fakePage(AWAITING)), TAKEN_AT.plusMinutes(1))
+    complete(COMPLETED)
+    complete(AWAITING)
+    val survivor = cards.cards(hash(COMPLETED)).single()
+    cards.mergeCards(survivor, cards.cards(hash(AWAITING)).single().uid)
+
+    assertEquals(ImageDeletion.Deleted, repository.deleteCompletely(saved[0].uri))
+
+    assertTrue(access.documents.isEmpty())
+    assertNull(cards.sourceImage(hash(AWAITING)))
+    assertTrue(cards.savedCards().isEmpty())
+  }
+
+  @Test
   fun deletingCompletelyWorksForAnImageThatWasNeverImported() = runTest {
     repository.select(TREE)
     val saved = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
