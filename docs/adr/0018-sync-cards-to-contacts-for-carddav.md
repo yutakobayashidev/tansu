@@ -2,7 +2,7 @@
 
 ## Status
 
-- Proposed（[実験 0002](../experiments/0002-contacts-sync-via-davx5.md) で前提を確かめてから Accepted にする）
+- Accepted（[実験 0002](../experiments/0002-contacts-sync-via-davx5.md) で前提を確かめた。DAVx⁵ 4.5.22）
 
 ## Decision Drivers
 
@@ -14,7 +14,7 @@
 
 ## Context
 
-2026-12-04 に、一次情報で次を確かめた（静的な読解で、実機では未確認）。
+2026-12-04 に、一次情報で次を確かめた。そのうち、挿入・`UID`・更新・削除・サーバー側の編集は、実験 0002 で動かして確かめた。
 
 - Android の Contacts Provider は、`WRITE_CONTACTS` を持つアプリが、ほかのアプリのアカウントに raw contact を挿入することを妨げない。sync adapter でない呼び出しが書くと `DIRTY=1` になり、削除は `DELETED=1` の印になる（AOSP `ContactsProvider2.java`、`ContactsContract.RawContacts` の Javadoc）
 - DAVx⁵ はアドレス帳ごとに、種別 `at.bitfire.davdroid.address_book` のアカウントを作る。アカウント名は表示名から作られ、変わりうる（davx5-ose `LocalAddressBookStore.kt`）
@@ -46,7 +46,7 @@
 - 名刺を保存・置き換えしたときに挿入か更新を、名刺を削除したときに削除を行う。削除は印を付けるだけにし、サーバーからの削除は DAVx⁵ に任せる
 - データ行への写し方は vCard の書き出し（ADR 0004・0008・0010・0011・0012）に合わせる
   - `FN`・`N`: 氏名
-  - `fn_alt`（別の文字での氏名）: 連絡先には、氏名の別表記をそのまま持つ列が無い（あるのは、ふりがなとニックネームである）。どの列に入れると vCard に残るかを実験で確かめてから決める
+  - `fn_alt`（別の文字での氏名）: ニックネームのデータ行に入れる。連絡先には、氏名の別表記をそのまま持つ列が無い（あるのは、ふりがなとニックネームである）。ふりがなではないので、ニックネームにする。DAVx⁵ は `NICKNAME` として上げる（実験 0002 の E6）
   - `ORG`・`org_unit`・`TITLE`: 組織
   - `tel`・`tel_cell`・`fax`: 電話（勤務先・携帯・勤務先 FAX）
   - `EMAIL`・`ADR`・`NOTE`
@@ -77,12 +77,8 @@
 
 ## Adoption and Exceptions
 
-- 本 ADR は、実験 0002 の結果で次を確かめてから Accepted にする。成り立たないものがあれば、本 ADR を書き直す
-  - ほかのアプリが挿入した raw contact を、DAVx⁵ がアップロードすること
-  - `SYNC1` に入れた値が、vCard の `UID` とファイル名になること
-  - tansu が更新・削除した内容が、サーバーに伝わること
-  - `READ_CONTACTS` があれば、DAVx⁵ のアドレス帳のアカウントを列挙できること
-  - `fn_alt` と SNS を、どのデータ行に入れると vCard に残るか
+- 実験 0002 で確かめたのは、DAVx⁵ 4.5.22 での挙動である。`SYNC1` の使い方は DAVx⁵ の内部実装なので、DAVx⁵ の版を上げたら、実験の E2〜E5 を確かめ直す
+- 実装のときに、実験の残り（ふつうのアプリからのアカウントの列挙、ウェブサイトと写真の写り方）を、同じ環境で確かめる
 - 一括の作り直し（ADR 0017）を作るときは、上の「利用者の編集を上書きしない」の規則をそのまま使う
 
 ## 参考

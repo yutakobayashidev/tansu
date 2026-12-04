@@ -31,4 +31,4 @@
 | [0014](0014-capture-with-document-scanner-and-two-sided-cards.md) | Accepted | ML Kit のドキュメントスキャナで撮影を内蔵し、最大 2 ページを表と裏の組として 1 回の要求で解析する |
 | [0015](0015-continuous-capture-with-background-analysis.md) | Accepted | 解析の設定があれば、撮影した名刺を撮影の操作として裏で 1 枚ずつ解析し、すぐ次のスキャナを開く。結果はあとで一覧から確認して保存する |
 | [0016](0016-delete-image-completely-and-add-back-later.md) | Accepted | 「写真ごと削除」で、フォルダの画像（両面なら表と裏）と名刺・解析・複製をまとめて消せる。片面の画像に、スキャナで裏を後から追加して解析し直せる。保存済みの名刺は、確認して保存した時点で置き換える |
-| [0018](0018-sync-cards-to-contacts-for-carddav.md) | Proposed | 名刺を DAVx⁵ のアドレス帳のアカウントに連絡先として書き込み、CardDAV との同期は DAVx⁵ に任せる。一方向で、連絡先側の編集は上書きしない。実験 0002 で前提を確かめてから確定する |
+| [0018](0018-sync-cards-to-contacts-for-carddav.md) | Accepted | 名刺を DAVx⁵ のアドレス帳のアカウントに連絡先として書き込み、CardDAV との同期は DAVx⁵ に任せる。一方向で、連絡先側の編集は上書きしない。前提は実験 0002 で確かめた |
