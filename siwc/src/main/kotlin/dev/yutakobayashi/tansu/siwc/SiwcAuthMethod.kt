@@ -35,7 +35,7 @@ class SiwcAuthMethod(
   override suspend fun analysisClient(): AnalysisClient? {
     if (!isReady.value) return null
     val model = model()
-    return AnalysisClient { images ->
+    return AnalysisClient.of(model) { images ->
       when (val token = accessToken()) {
         is AccessTokenResult.Available ->
           client.analyze(token.accessToken, model, images).also { result ->

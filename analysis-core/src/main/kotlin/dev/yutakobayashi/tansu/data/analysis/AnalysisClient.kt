@@ -63,6 +63,19 @@ fun interface AnalysisClient {
    * [images] は名刺画像 1 枚か、両面の名刺の表と裏の 2 枚をこの順に並べたもの（ADR 0014）。
    */
   suspend fun analyze(images: List<AnalysisImage>): AnalysisClientResult
+
+  /** 解析に使うモデルの名前。解析の由来として記録する（ADR 0017）。名前を持たなければ `null`。 */
+  val model: String? get() = null
+
+  companion object {
+    /** モデルの名前 [model] を持つ解析クライアントを作る。 */
+    fun of(model: String?, analyze: suspend (List<AnalysisImage>) -> AnalysisClientResult): AnalysisClient =
+      object : AnalysisClient {
+        override val model: String? = model
+
+        override suspend fun analyze(images: List<AnalysisImage>): AnalysisClientResult = analyze(images)
+      }
+  }
 }
 
 /** 現在の設定から解析クライアントを返す。設定が未完了なら `null` を返す。 */

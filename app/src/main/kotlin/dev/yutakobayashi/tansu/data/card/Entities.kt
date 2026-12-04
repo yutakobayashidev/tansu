@@ -35,6 +35,15 @@ internal data class AnalysisEntity(
   @PrimaryKey @ColumnInfo(name = "source_image") val sourceImage: String,
   val status: StoredAnalysisStatus,
   @ColumnInfo(name = "candidate_count") val candidateCount: Int? = null,
+  /** 直近の読み取り結果の由来（ADR 0017）。記録する前の解析と、まだ読み取っていない解析では `null`。 */
+  @Embedded val provenance: ProvenanceColumns? = null,
+)
+
+/** 解析の由来（ADR 0017）。`analysis` と `card` に同じ列で持つ。 */
+internal data class ProvenanceColumns(
+  val model: String?,
+  @ColumnInfo(name = "prompt_version") val promptVersion: String,
+  @ColumnInfo(name = "analyzed_at") val analyzedAt: Long,
 )
 
 internal enum class StoredAnalysisStatus {
@@ -106,6 +115,11 @@ internal data class CardEntity(
   @ColumnInfo(name = "source_image") val sourceImage: String,
   val fn: String,
   @Embedded val details: DetailsColumns,
+  /**
+   * この名刺を読んだ解析の由来（ADR 0017）。解析し直しても、確定して置き換えるまでは変わらないよう、
+   * `analysis` とは別に持つ。記録する前に保存した名刺では `null`。
+   */
+  @Embedded val provenance: ProvenanceColumns? = null,
 )
 
 /**

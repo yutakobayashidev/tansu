@@ -19,7 +19,7 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     FolderImageHashEntity::class,
     TwoSidedCardEntity::class,
   ],
-  version = 9,
+  version = 10,
   autoMigrations = [
     AutoMigration(from = 1, to = 2),
     AutoMigration(from = 2, to = 3),
@@ -35,6 +35,9 @@ import dev.yutakobayashi.tansu.data.folder.FolderImageHashEntity
     AutoMigration(from = 7, to = 8),
     // 候補に、QR コードから読んだ値（`qr_values`）の列を足す（ADR 0013）。既存の候補は印なしで読める。
     AutoMigration(from = 8, to = 9),
+    // 解析と名刺に、解析の由来（`model`・`prompt_version`・`analyzed_at`）の列を足す（ADR 0017）。
+    // 既存の行は由来なしで読める。
+    AutoMigration(from = 9, to = 10),
   ],
 )
 @TypeConverters(Converters::class)

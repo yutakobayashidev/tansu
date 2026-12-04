@@ -7,6 +7,7 @@ import dev.yutakobayashi.tansu.data.card.StoredAnalysisStatus.COMPLETED
 import dev.yutakobayashi.tansu.data.card.StoredAnalysisStatus.FAILED
 import dev.yutakobayashi.tansu.data.card.StoredAnalysisStatus.NOT_ANALYZED
 import dev.yutakobayashi.tansu.domain.Analysis
+import dev.yutakobayashi.tansu.domain.AnalysisProvenance
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ContentHash
@@ -155,7 +156,11 @@ class CardRepository(
    *
    * 候補の件数も記録する。レビューの後も残り、書き出しで `PHOTO` を埋め込むかを決める。
    */
-  suspend fun recordReadResult(sourceImage: ContentHash, candidates: List<Candidate>): Unit =
+  suspend fun recordReadResult(
+    sourceImage: ContentHash,
+    candidates: List<Candidate>,
+    provenance: AnalysisProvenance? = null,
+  ): Unit =
     write {
       require(candidates.all { it.sourceImage == sourceImage }) {
         "Candidates must come from the analyzed source image"
@@ -165,6 +170,8 @@ class CardRepository(
         // 保存済みの名刺があるのは、解析し直したとき（ADR 0016）。その名刺の `PHOTO` の有無を決める件数は、
         // 解析し直した結果を確定するまで変えない。
         if (dao.cardCount(sourceImage.value) == 0) dao.setCandidateCount(sourceImage.value, candidates.size)
+        // この読み取り結果の由来（ADR 0017）。確定した名刺には、確定のときに写す。
+        dao.setProvenance(sourceImage.value, provenance?.model, provenance?.promptVersion, provenance?.analyzedAtMillis)
         dao.insertCandidates(candidates.mapIndexed { index, candidate -> candidate.toEntity(index) })
       }
     }
@@ -186,6 +193,7 @@ class CardRepository(
   suspend fun completeReview(sourceImage: ContentHash, cards: List<Card>): ReviewOutcome = write {
     val discarded = database.withTransaction {
       val reviewed = dao.candidates(sourceImage.value).size
+      val provenance = dao.analysis(sourceImage.value)?.provenance
       transition(sourceImage, from = listOf(AWAITING_REVIEW), to = COMPLETED)
       dao.deleteCandidates(sourceImage.value)
       val previous = dao.cards(sourceImage.value).map { it.toDomain() }
@@ -194,7 +202,7 @@ class CardRepository(
           dao.deleteCards(sourceImage.value)
           dao.setCandidateCount(sourceImage.value, reviewed)
         }
-        dao.insertCards(cards.keepingUidsOf(previous).map { it.toEntity(sourceImage) })
+        dao.insertCards(cards.keepingUidsOf(previous).map { it.toEntity(sourceImage, provenance) })
       }
       discardIfUnreferenced(sourceImage)
     }
@@ -309,11 +317,19 @@ class CardRepository(
   /** 氏名が [previous] の名刺と一致する名刺に、その `UID` を引き継ぐ。[previous] の名刺は 1 回ずつしか使わない。 */
   private fun List<Card>.keepingUidsOf(previous: List<Card>): List<Card> {
     val remaining = previous.toMutableList()
-    return map { card ->
-      val keys = card.nameKeys()
-      val match = remaining.firstOrNull { old -> old.nameKeys().any { it in keys } } ?: return@map card
-      remaining -= match
-      Card.of(match.uid, card.fn, card.details)
+    val matched =
+      map { card ->
+        val keys = card.nameKeys()
+        val match = remaining.firstOrNull { old -> old.nameKeys().any { it in keys } } ?: return@map card to false
+        remaining -= match
+        Card.of(match.uid, card.fn, card.details) to true
+      }
+    // 氏名で対応が付かなかった名刺が、新旧 1 件ずつだけ残ったら、同じ人とみなす。新しいモデルが氏名を
+    // 少し違って読んでも（旧字体・空白など）、同期先で同じ人が 2 件にならないようにする（ADR 0017）。
+    val unmatched = matched.count { !it.second }
+    val last = remaining.singleOrNull()
+    return matched.map { (card, isMatched) ->
+      if (!isMatched && unmatched == 1 && last != null) Card.of(last.uid, card.fn, card.details) else card
     }
   }
 
