@@ -65,6 +65,12 @@ internal interface CardDao {
   suspend fun cardCount(sourceImage: String): Int
 
   /** [sourceImage] から保存した名刺のうち [uid] の 1 件を消す。消した行数を返す。 */
+  @Query("DELETE FROM card WHERE source_image = :sourceImage")
+  suspend fun deleteCards(sourceImage: String)
+
+  @Query("DELETE FROM two_sided_card WHERE front_image = :frontImage")
+  suspend fun deleteTwoSided(frontImage: String)
+
   @Query("DELETE FROM card WHERE source_image = :sourceImage AND uid = :uid")
   suspend fun deleteCard(sourceImage: String, uid: String): Int
 

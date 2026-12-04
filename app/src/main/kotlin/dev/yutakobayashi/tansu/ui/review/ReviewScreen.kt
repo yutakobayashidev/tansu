@@ -1,5 +1,6 @@
 package dev.yutakobayashi.tansu.ui.review
 
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -70,6 +71,8 @@ import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.PropertyValue
 import dev.yutakobayashi.tansu.domain.QrValue
 import dev.yutakobayashi.tansu.domain.ReadResultReview
+import dev.yutakobayashi.tansu.ui.common.DeleteImageAction
+import dev.yutakobayashi.tansu.ui.common.failureMessage
 import dev.yutakobayashi.tansu.ui.home.FolderThumbnails
 import dev.yutakobayashi.tansu.ui.home.SettingsRequiredNotice
 import dev.yutakobayashi.tansu.ui.settings.AnalysisAuthMethodNotice
@@ -102,6 +105,12 @@ fun ReviewScreen(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val isSettingsComplete by viewModel.isSettingsComplete.collectAsStateWithLifecycle()
   val backImage by viewModel.backImage.collectAsStateWithLifecycle()
+  val deletionFailure by viewModel.deletionFailure.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  LaunchedEffect(deletionFailure) {
+    deletionFailure?.failureMessage()?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    if (deletionFailure != null) viewModel.onDeletionFailureShown()
+  }
   val images = remember(container) { FolderThumbnails(container.folderAccess, Dispatchers.IO) }
   LaunchedEffect(state) {
     when (val current = state) {
@@ -120,6 +129,7 @@ fun ReviewScreen(
     onAnalyze = viewModel::analyze,
     onSelect = viewModel::select,
     onSave = viewModel::save,
+    onDeleteImage = viewModel::deleteImage,
     loadImage = { sizePx -> images.load(FolderImage(documentUri, displayName, null, null), sizePx) },
     loadBackImage = remember(backImage) { backImage?.let { back -> { sizePx: Int -> images.load(back, sizePx) } } },
     modifier = modifier,
@@ -138,6 +148,7 @@ internal fun ReviewScreen(
   onSelect: (index: Int, include: Boolean) -> Unit,
   onSave: () -> Unit,
   modifier: Modifier = Modifier,
+  onDeleteImage: () -> Unit = {},
   loadImage: ImageLoader = { null },
   /** 両面の名刺（ADR 0014）の裏を読み込む関数。片面なら `null`。 */
   loadBackImage: ImageLoader? = null,
@@ -151,6 +162,14 @@ internal fun ReviewScreen(
           TextButton(onClick = onBack, modifier = Modifier.testTag(ReviewTestTags.BACK)) {
             Text(stringResource(R.string.action_back))
           }
+        },
+        actions = {
+          // 解析中と保存中は消させない。解析の結果や保存する名刺の行き先が無くなるため。
+          val canDelete =
+            state is ReviewUiState.NotAnalyzed ||
+              state is ReviewUiState.Unavailable ||
+              (state is ReviewUiState.Reviewing && !state.isSaving)
+          DeleteImageAction(enabled = canDelete, onConfirm = onDeleteImage)
         },
       )
     },

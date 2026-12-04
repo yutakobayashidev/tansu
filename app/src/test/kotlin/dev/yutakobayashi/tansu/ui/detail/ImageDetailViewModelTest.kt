@@ -12,6 +12,7 @@ import dev.yutakobayashi.tansu.data.folder.FakeDocument
 import dev.yutakobayashi.tansu.data.folder.FakeFolderAccess
 import dev.yutakobayashi.tansu.data.folder.FolderListing
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
+import dev.yutakobayashi.tansu.data.folder.ImageDeletion
 import dev.yutakobayashi.tansu.data.folder.InMemoryFolderStore
 import dev.yutakobayashi.tansu.domain.Candidate
 import dev.yutakobayashi.tansu.domain.ConfirmationResult
@@ -241,7 +242,35 @@ class ImageDetailViewModelTest {
   }
 
   private fun viewModel(hash: ContentHash) =
-    ImageDetailViewModel(hash, cards)
+    ImageDetailViewModel(hash, cards, folders::deleteCompletely)
+
+  @Test
+  fun deletingCompletelyRemovesTheCardsAndTheOriginal() = runBlocking {
+    // ADR 0016: 「写真ごと削除」は、保存した名刺と、フォルダの元の画像も消す。
+    val hash = saveFromFolder("山田 太郎", "佐藤 花子")
+    val viewModel = viewModel(hash).also { it.awaitLoaded() }
+
+    viewModel.deleteCompletely()
+
+    assertEquals(ImageDetailUiState.Deleted, viewModel.await { it == ImageDetailUiState.Deleted })
+    assertTrue(cards.cards(hash).isEmpty())
+    assertNull(cards.sourceImage(hash))
+    assertTrue(access.documents.isEmpty())
+  }
+
+  @Test
+  fun deletingCompletelyWithoutWritePermissionKeepsEverythingAndReportsWhy() = runBlocking {
+    val hash = saveFromFolder("山田 太郎")
+    access.writable.clear()
+    val viewModel = viewModel(hash).also { it.awaitLoaded() }
+
+    viewModel.deleteCompletely()
+
+    val event = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.events.first() } }
+    assertEquals(ImageDetailEvent.DeleteCompletelyFailed(ImageDeletion.NotWritable), event)
+    assertEquals(1, viewModel.awaitLoaded().cards.size)
+    assertOriginalIsKept()
+  }
 
   private suspend fun ImageDetailViewModel.awaitLoaded(): ImageDetailUiState.Loaded =
     await { it is ImageDetailUiState.Loaded } as ImageDetailUiState.Loaded

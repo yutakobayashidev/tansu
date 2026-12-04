@@ -7,11 +7,13 @@ import dev.yutakobayashi.tansu.data.analysis.AnalysisQueue
 import dev.yutakobayashi.tansu.data.analysis.QueuedAnalysisFailure
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
+import dev.yutakobayashi.tansu.data.folder.ImageDeletion
 import dev.yutakobayashi.tansu.domain.Analysis
 import dev.yutakobayashi.tansu.domain.AnalysisStatus
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ReadResultReview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +79,11 @@ class ReviewViewModel(
 
   private val _state = MutableStateFlow<ReviewUiState>(ReviewUiState.Loading)
   val state: StateFlow<ReviewUiState> = _state.asStateFlow()
+
+  private val _deletionFailure = MutableStateFlow<ImageDeletion?>(null)
+
+  /** フォルダの画像ごとの削除ができなかった理由。画面が伝えたら [onDeletionFailureShown] で消す。 */
+  val deletionFailure: StateFlow<ImageDeletion?> = _deletionFailure.asStateFlow()
 
   private val _backImage = MutableStateFlow<FolderImage?>(null)
 
@@ -165,6 +172,41 @@ class ReviewViewModel(
           }
       showResult(hash, justAnalyzed = true)
     }
+  }
+
+  /**
+   * フォルダの画像ごと、この名刺画像と保存した名刺を完全に削除する（ADR 0016）。
+   *
+   * 読み込み中・解析中・保存中は何もしない。削除できたら画面を閉じる。
+   */
+  fun deleteImage() {
+    val current = _state.value
+    val idle =
+      current is ReviewUiState.NotAnalyzed ||
+        current is ReviewUiState.Unavailable ||
+        (current is ReviewUiState.Reviewing && !current.isSaving)
+    if (!idle || documentUri in analysisQueue.pending.value) return
+    _state.value = ReviewUiState.Loading
+    viewModelScope.launch {
+      val result =
+        try {
+          folders.deleteCompletely(documentUri)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          ImageDeletion.Failed
+        }
+      if (result == ImageDeletion.Deleted) {
+        _state.value = ReviewUiState.Done
+      } else {
+        _deletionFailure.value = result
+        _state.value = current
+      }
+    }
+  }
+
+  fun onDeletionFailureShown() {
+    _deletionFailure.value = null
   }
 
   /** [index] の候補を保存対象に入れる、または外す。 */

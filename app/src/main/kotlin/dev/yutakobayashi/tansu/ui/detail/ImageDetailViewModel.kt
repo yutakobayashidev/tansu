@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.yutakobayashi.tansu.data.card.CardDeletionOutcome
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImage
+import dev.yutakobayashi.tansu.data.folder.ImageDeletion
 import dev.yutakobayashi.tansu.domain.Card
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.Uid
@@ -40,6 +41,9 @@ sealed interface ImageDetailUiState {
 
   /** 最後の名刺を削除し、名刺画像の複製も削除した。画面を閉じる。 */
   data object Discarded : ImageDetailUiState
+
+  /** フォルダの画像ごと、完全に削除した（ADR 0016）。画面を閉じる。 */
+  data object Deleted : ImageDetailUiState
 }
 
 /** 画像詳細が 1 回だけ行うこと。 */
@@ -49,6 +53,9 @@ sealed interface ImageDetailEvent {
   data object ShareFailed : ImageDetailEvent
 
   data object DeleteFailed : ImageDetailEvent
+
+  /** フォルダの画像ごとの削除ができなかった。[reason] は [ImageDeletion.Deleted] 以外。 */
+  data class DeleteCompletelyFailed(val reason: ImageDeletion) : ImageDetailEvent
 }
 
 /**
@@ -60,6 +67,8 @@ sealed interface ImageDetailEvent {
 class ImageDetailViewModel(
   private val sourceImage: ContentHash,
   private val cards: CardRepository,
+  /** 名刺画像を、フォルダの画像ごと完全に消す（ADR 0016）。`FolderRepository.deleteCompletely` を渡す。 */
+  private val deleteImage: suspend (ContentHash) -> ImageDeletion,
 ) : ViewModel() {
   private val _state = MutableStateFlow<ImageDetailUiState>(ImageDetailUiState.Loading)
   val state: StateFlow<ImageDetailUiState> = _state.asStateFlow()
@@ -87,6 +96,30 @@ class ImageDetailViewModel(
           throw e
         } catch (_: Exception) {
           _events.send(ImageDetailEvent.DeleteFailed)
+          load()
+        }
+    }
+  }
+
+  /** フォルダの画像ごと、この名刺画像と保存した名刺を完全に削除する。削除の途中なら何もしない。 */
+  fun deleteCompletely() {
+    val current = _state.value as? ImageDetailUiState.Loaded ?: return
+    if (current.isDeleting) return
+    _state.value = current.copy(isDeleting = true)
+    viewModelScope.launch {
+      val result =
+        try {
+          deleteImage(sourceImage)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          ImageDeletion.Failed
+        }
+      _state.value =
+        if (result == ImageDeletion.Deleted) {
+          ImageDetailUiState.Deleted
+        } else {
+          _events.send(ImageDetailEvent.DeleteCompletelyFailed(result))
           load()
         }
     }

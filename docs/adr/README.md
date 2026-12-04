@@ -30,3 +30,4 @@
 | [0013](0013-read-qr-codes-on-device-and-prefer-them.md) | Accepted | 名刺の QR コードを端末内（ML Kit）で読み、連絡先は同じ人の候補に重ねて QR の値を優先する。URL は候補が 1 件のときだけ足す |
 | [0014](0014-capture-with-document-scanner-and-two-sided-cards.md) | Accepted | ML Kit のドキュメントスキャナで撮影を内蔵し、最大 2 ページを表と裏の組として 1 回の要求で解析する |
 | [0015](0015-continuous-capture-with-background-analysis.md) | Accepted | 解析の設定があれば、撮影した名刺を撮影の操作として裏で 1 枚ずつ解析し、すぐ次のスキャナを開く。結果はあとで一覧から確認して保存する |
+| [0016](0016-delete-image-completely-and-add-back-later.md) | Accepted | 「写真ごと削除」で、フォルダの画像（両面なら表と裏）と名刺・解析・複製をまとめて消せる。片面の画像に、スキャナで裏を後から追加して解析し直せる。保存済みの名刺は、確認して保存した時点で置き換える |

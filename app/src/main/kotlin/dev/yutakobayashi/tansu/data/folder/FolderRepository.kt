@@ -53,6 +53,18 @@ sealed interface CaptureFolder {
 /** 選んだフォルダに書き込む権限が無い。 */
 class FolderNotWritableException(cause: Throwable? = null) : Exception(cause)
 
+/** 名刺を完全に削除した結果（ADR 0016）。 */
+enum class ImageDeletion {
+  /** フォルダの画像と、アプリ内のデータを消した。 */
+  Deleted,
+
+  /** フォルダに書き込む権限が無く、画像を消せない。何も消していない。 */
+  NotWritable,
+
+  /** フォルダの画像を消せなかった。アプリ内のデータは消していない。 */
+  Failed,
+}
+
 /**
  * 利用者が SAF で選んだフォルダを 1 つ保持し、その画像を列挙する（ADR 0002）。
  *
@@ -201,6 +213,40 @@ class FolderRepository(
     val input = withContext(ioDispatcher) { access.open(image.uri) }
     cards.importBack(front, input)
     return true
+  }
+
+  /**
+   * フォルダの画像 [documentUri] と、その名刺にかかわるデータを完全に消す（ADR 0016）。
+   *
+   * 両面の名刺の表なら、裏の画像も消す。フォルダの画像を先に消し、消せたときだけアプリ内のデータを消す。
+   * 途中で消せなくなっても、フォルダに画像が残っているのに名刺だけが消えた状態を作らない。
+   */
+  suspend fun deleteCompletely(documentUri: String): ImageDeletion =
+    deleteCompletely(documentUri, withContext(ioDispatcher) { readHash(documentUri) })
+
+  /**
+   * 取り込み済みの名刺画像 [sourceImage] を、フォルダの画像ごと完全に消す（ADR 0016）。
+   *
+   * フォルダに元の画像がもう無ければ、アプリ内のデータだけを消す。
+   */
+  suspend fun deleteCompletely(sourceImage: ContentHash): ImageDeletion =
+    deleteCompletely(findInFolder(sourceImage)?.uri, sourceImage)
+
+  private suspend fun deleteCompletely(documentUri: String?, hash: ContentHash?): ImageDeletion {
+    val backUri = hash?.let { backImage(it)?.uri }
+    val uris = listOfNotNull(backUri, documentUri)
+    if (uris.isNotEmpty()) {
+      val writable =
+        withContext(ioDispatcher) { mutex.withLock { store.read()?.let(access::hasWritePermission) == true } }
+      if (!writable) return ImageDeletion.NotWritable
+      // 裏から消す。表だけが消えると、裏は一覧に出ないまま残り、利用者が消せなくなる。
+      val deleted = withContext(ioDispatcher) { uris.all(access::delete) }
+      if (!deleted) return ImageDeletion.Failed
+      hashes.delete(uris)
+    }
+    // 同じ内容の画像がフォルダにまだあれば、名刺はその画像のものとして残す。
+    if (hash != null && findInFolder(hash) == null) cards.purge(hash)
+    return ImageDeletion.Deleted
   }
 
   /**
