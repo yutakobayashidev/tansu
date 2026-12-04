@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mobile-dev-inc/maestro/main/maestro-ide/schema.json
+# yamllint disable rule:document-start
+# ADR 0014: Google Play 開発者サービスのある端末では、ホーム画面に「撮影」が出る。
+# フォルダが未選択なら、撮影の前にフォルダを選ばせ、選び終えたらスキャナを開く。
+#
+# debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
+#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/capture.yaml
+# フォルダ選択は DocumentsUI（英語ロケール）を操作する。スキャナの撮影画面そのものは実機で確かめる（#88）。
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 撮影
+    timeout: 10000
+- tapOn: 撮影
+- tapOn: Pictures
+- tapOn: tansu-e2e
+- tapOn: USE THIS FOLDER
+- tapOn: ALLOW
+# スキャナ（Google Play 開発者サービスの画面）が開き、アプリのホーム画面は隠れる。
+# Google アカウントの無い AVD ではスキャナのモジュールを取得できず、エラー画面になることがある。
+- extendedWaitUntil:
+    notVisible: 撮影
+    timeout: 15000
+- takeScreenshot: scanner-opened
+- runFlow:
+    when:
+      visible: Cancel
+    commands:
+      - tapOn: Cancel
+- runFlow:
+    when:
+      notVisible: 撮影
+    commands:
+      - back
+# 何も撮らずに戻れば何も保存せず、選んだフォルダの一覧に戻る。
+- extendedWaitUntil:
+    visible: tansu-e2e
+    timeout: 10000
+- assertVisible: "card-a.jpg.*"
+# 書き込みも許可したフォルダを選んだので、2 回目はフォルダ選択を挟まずにスキャナを開く。
+- tapOn: 撮影
+- extendedWaitUntil:
+    notVisible: 撮影
+    timeout: 15000
+- assertNotVisible: USE THIS FOLDER

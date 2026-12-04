@@ -121,6 +121,18 @@ Maestro flows:
    android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
    ```
 
+   The capture flow (ADR 0014) uses the same setup and needs an AVD with
+   Google Play services (the default `google_apis` image). It checks that
+   「撮影」 is shown, that tapping it without a folder asks for one first and
+   then opens the document scanner, and that the second tap opens the scanner
+   without asking again. Without a Google account the AVD cannot download the
+   scanner module and shows an error screen; the flow cancels it. The scanner
+   screen itself is checked on a physical device:
+
+   ```bash
+   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/capture.yaml
+   ```
+
    The import flow (AC14, AC19) runs the whole path in one flow: API key
    settings, folder selection, analysis, save, and vCard sharing. It uses the
    same setup, analyzes `card-c.jpg`, and saves three screenshots to the
