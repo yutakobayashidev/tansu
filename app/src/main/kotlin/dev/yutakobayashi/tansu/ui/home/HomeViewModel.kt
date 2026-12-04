@@ -2,9 +2,15 @@ package dev.yutakobayashi.tansu.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.yutakobayashi.tansu.data.capture.CapturedPage
+import dev.yutakobayashi.tansu.data.capture.DocumentScanner
+import dev.yutakobayashi.tansu.data.folder.CaptureFolder
 import dev.yutakobayashi.tansu.data.folder.FolderListing
+import dev.yutakobayashi.tansu.data.folder.FolderNotWritableException
 import dev.yutakobayashi.tansu.data.folder.FolderRepository
 import dev.yutakobayashi.tansu.domain.FolderImage
+import java.io.IOException
+import java.time.LocalDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,10 +31,45 @@ sealed interface FolderUiState {
   data class Loaded(val name: String, val images: List<FolderImage>) : FolderUiState
 }
 
+/**
+ * 撮影の進み具合（ADR 0014）。
+ *
+ * [PickFolder]・[Scan]・[Saved] は画面に一度だけ実行してほしい操作で、画面は実行したら
+ * [HomeViewModel.onCaptureLaunched] か [HomeViewModel.onCaptureHandled] を呼ぶ。
+ */
+sealed interface CaptureUiState {
+  data object Idle : CaptureUiState
+
+  /** 保存先が無いので、先にフォルダを選ばせる。選び終えたら撮影へ進む。 */
+  data object PickFolder : CaptureUiState
+
+  /** スキャナの撮影画面を開く。 */
+  data object Scan : CaptureUiState
+
+  /** フォルダ選択かスキャナの結果を待っている。 */
+  data object Waiting : CaptureUiState
+
+  /** フォルダの読み取りしか許可されていない。選び直しを案内する。 */
+  data object WriteNotPermitted : CaptureUiState
+
+  data object Saving : CaptureUiState
+
+  /** 保存した。[image]（2 ページなら表）を開く。 */
+  data class Saved(val image: FolderImage) : CaptureUiState
+
+  /** この端末ではスキャナを使えなかった。 */
+  data object ScannerUnavailable : CaptureUiState
+
+  /** スキャナを開けなかったか、撮った画像を保存できなかった。 */
+  data object Failed : CaptureUiState
+}
+
 class HomeViewModel(
   /** 選んだ認証方式が解析に使える状態か。`AuthMethodSelection.isReady` を渡す。 */
   isAnalysisReady: StateFlow<Boolean>,
   private val folders: FolderRepository,
+  scanner: DocumentScanner,
+  private val now: () -> LocalDateTime = LocalDateTime::now,
 ) : ViewModel() {
   /** 選んだ認証方式が解析に使える状態か。使えなければ設定へ誘導する（AC13）。 */
   val isSettingsComplete: StateFlow<Boolean> = isAnalysisReady
@@ -39,8 +80,19 @@ class HomeViewModel(
   /** フォルダ選択画面の初期位置に渡す、選択中のフォルダ。 */
   val selectedFolder: StateFlow<String?> = folders.selected
 
+  private val _canCapture = MutableStateFlow(scanner.isAvailable())
+
+  /** 「撮影」を出すか。スキャナを使えない端末では出さない。 */
+  val canCapture: StateFlow<Boolean> = _canCapture.asStateFlow()
+
+  private val _capture = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
+  val capture: StateFlow<CaptureUiState> = _capture.asStateFlow()
+
   private var loading: Job? = null
   private var selecting: Job? = null
+
+  /** フォルダを選び終えたら撮影へ進むか。 */
+  private var captureAfterPick = false
 
   /** フォルダを列挙し直す。画面に戻るたびに呼び、フォルダ側の変更と解析の進み具合を反映する。 */
   fun refresh() {
@@ -69,6 +121,101 @@ class HomeViewModel(
       }
     _folder.value = FolderUiState.Loading
     refresh()
+    if (captureAfterPick) {
+      captureAfterPick = false
+      val selected = selecting
+      viewModelScope.launch {
+        selected?.join()
+        proceedToScan(pickIfMissing = false)
+      }
+    }
+  }
+
+  /** フォルダ選択画面で何も選ばずに戻った。 */
+  fun onFolderPickCancelled() {
+    if (captureAfterPick) {
+      captureAfterPick = false
+      _capture.value = CaptureUiState.Idle
+    }
+  }
+
+  /** 「撮影」を押した。保存先を確かめてからスキャナを開く。 */
+  fun onCaptureRequested() {
+    if (_capture.value != CaptureUiState.Idle) return
+    // 保存先を確かめ終えるまでに、もう一度押されても二重に進めない。
+    _capture.value = CaptureUiState.Waiting
+    viewModelScope.launch { proceedToScan(pickIfMissing = true) }
+  }
+
+  /** 書き込みを許可したフォルダを選び直してから撮影する。 */
+  fun onRepickFolderForCapture() {
+    captureAfterPick = true
+    _capture.value = CaptureUiState.PickFolder
+  }
+
+  /** 画面が [CaptureUiState.PickFolder] か [CaptureUiState.Scan] の操作を始めた。 */
+  fun onCaptureLaunched() {
+    _capture.value = CaptureUiState.Waiting
+  }
+
+  /** 画面が案内を閉じたか、[CaptureUiState.Saved] の画像を開いた。 */
+  fun onCaptureHandled() {
+    captureAfterPick = false
+    _capture.value = CaptureUiState.Idle
+  }
+
+  /** スキャナを開こうとしたら、この端末では使えなかった。以後「撮影」を出さない。 */
+  fun onScannerUnavailable() {
+    _canCapture.value = false
+    _capture.value = CaptureUiState.ScannerUnavailable
+  }
+
+  /** スキャナを開けなかった。 */
+  fun onScanFailed() {
+    _capture.value = CaptureUiState.Failed
+  }
+
+  /**
+   * スキャナから戻った。撮った [pages] をフォルダに保存し、一覧を更新する。
+   *
+   * ページが無ければ（撮らずに閉じた）何もしない。ページ数は 1（片面）でも 2（表と裏）でもよい。
+   */
+  fun onScanned(pages: List<CapturedPage>) {
+    if (pages.isEmpty()) {
+      _capture.value = CaptureUiState.Idle
+      return
+    }
+    _capture.value = CaptureUiState.Saving
+    viewModelScope.launch {
+      _capture.value =
+        try {
+          val saved = folders.saveCapture(pages, now())
+          val front = saved.first()
+          CaptureUiState.Saved(FolderImage(front.uri, front.displayName, front.lastModified, front.size))
+        } catch (_: FolderNotWritableException) {
+          CaptureUiState.WriteNotPermitted
+        } catch (_: IOException) {
+          CaptureUiState.Failed
+        }
+      refresh()
+    }
+  }
+
+  private suspend fun proceedToScan(pickIfMissing: Boolean) {
+    _capture.value =
+      when (folders.captureFolder()) {
+        CaptureFolder.Writable -> CaptureUiState.Scan
+        CaptureFolder.ReadOnly -> CaptureUiState.WriteNotPermitted
+        CaptureFolder.NotSelected,
+        CaptureFolder.Unavailable ->
+          if (pickIfMissing) {
+            captureAfterPick = true
+            CaptureUiState.PickFolder
+          } else {
+            // 選んだはずのフォルダを使えなかった（provider が権限を永続化させなかったなど）。
+            CaptureUiState.WriteNotPermitted
+          }
+      }
   }
 
   private suspend fun load() {

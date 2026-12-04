@@ -78,4 +78,47 @@ class HomeScreenTest {
 
     assertEquals(listOf(image), opened)
   }
+
+  @Test
+  fun captureIsHiddenWhenScannerIsUnavailable() {
+    composeTestRule.setContent {
+      TansuTheme { HomeScreen(isSettingsComplete = true, onOpenSettings = {}, canCapture = false) }
+    }
+
+    composeTestRule.onNodeWithTag(HomeTestTags.CAPTURE).assertDoesNotExist()
+    composeTestRule.onNodeWithText(string(R.string.capture_action)).assertDoesNotExist()
+  }
+
+  @Test
+  fun captureIsShownWhenScannerIsAvailable() {
+    var requested = 0
+    composeTestRule.setContent {
+      TansuTheme {
+        HomeScreen(isSettingsComplete = true, onOpenSettings = {}, canCapture = true, onCapture = { requested++ })
+      }
+    }
+
+    composeTestRule.onNodeWithText(string(R.string.capture_action)).assertIsDisplayed().performClick()
+    assertEquals(1, requested)
+  }
+
+  @Test
+  fun readOnlyFolderShowsGuidanceToReselect() {
+    var repicked = 0
+    composeTestRule.setContent {
+      TansuTheme {
+        HomeScreen(
+          isSettingsComplete = true,
+          onOpenSettings = {},
+          canCapture = true,
+          capture = CaptureUiState.WriteNotPermitted,
+          onRepickFolderForCapture = { repicked++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText(string(R.string.capture_write_not_permitted_body)).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(HomeTestTags.CAPTURE_REPICK).performClick()
+    assertEquals(1, repicked)
+  }
 }

@@ -8,6 +8,8 @@ import dev.yutakobayashi.tansu.data.auth.AuthMethodSelection
 import dev.yutakobayashi.tansu.data.auth.ByoAuthMethod
 import dev.yutakobayashi.tansu.data.auth.SharedPreferencesAuthMethodSelectionStore
 import dev.yutakobayashi.tansu.data.auth.buildAuthMethodRegistry
+import dev.yutakobayashi.tansu.data.capture.DocumentScanner
+import dev.yutakobayashi.tansu.data.capture.MlKitDocumentScanner
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -101,6 +103,9 @@ class AppContainer(context: Context) {
 
   /** 画像詳細と保存済みの一覧で共有し、画面を行き来しても縮小画像を読み直さない。 */
   val copiedImages: CopiedImages by lazy { CopiedImages(Dispatchers.IO) }
+
+  /** 撮影に使うドキュメントスキャナ（ADR 0014）。 */
+  val documentScanner: DocumentScanner by lazy { MlKitDocumentScanner(context) }
 
   val folderAccess: SafFolderAccess by lazy { SafFolderAccess(context.contentResolver) }
 

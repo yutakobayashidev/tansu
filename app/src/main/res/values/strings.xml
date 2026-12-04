@@ -51,6 +51,15 @@
     <string name="property_social">SNS</string>
     <string name="property_note">メモ</string>
 
+    <string name="capture_action">撮影</string>
+    <string name="capture_saving">保存しています…</string>
+    <string name="capture_write_not_permitted_title">フォルダに保存できません</string>
+    <string name="capture_write_not_permitted_body">撮影した画像は、選んだフォルダに保存します。いまのフォルダは読み取りだけが許可されています。フォルダを選び直し、書き込みも許可してください。</string>
+    <string name="capture_scanner_unavailable">この端末では撮影できません。フォルダに置いた名刺画像を解析してください。</string>
+    <string name="capture_failed">撮影した画像を保存できませんでした。もう一度撮影してください。</string>
+    <string name="capture_cancel">キャンセル</string>
+    <string name="capture_ok">OK</string>
+
     <string name="saved_images_action">保存済み</string>
     <string name="saved_images_title">保存済みの名刺画像</string>
     <string name="saved_images_empty">名刺を保存した画像はまだありません。フォルダの画像を解析して保存すると、ここに並びます。</string>

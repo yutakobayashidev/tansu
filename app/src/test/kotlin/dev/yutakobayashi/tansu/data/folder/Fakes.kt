@@ -1,8 +1,10 @@
 package dev.yutakobayashi.tansu.data.folder
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 
 class InMemoryFolderStore : FolderStore {
   private var treeUri: String? = null
@@ -23,19 +25,54 @@ data class FakeDocument(val document: FolderDocument, val bytes: ByteArray?) {
 
 class FakeFolderAccess : FolderAccess {
   val persisted = mutableSetOf<String>()
+  val writable = mutableSetOf<String>()
   val documents = mutableListOf<FakeDocument>()
   val openCounts = mutableMapOf<String, Int>()
   var folderExists = true
 
+  /** `false` なら、provider が読み取りしか渡さなかったように振る舞う。 */
+  var grantsWrite = true
+
+  /** この名前の画像への書き込みを [IOException] で失敗させる。 */
+  var failWritingName: String? = null
+
   override fun persist(treeUri: String) {
     persisted += treeUri
+    if (grantsWrite) writable += treeUri else writable -= treeUri
   }
 
   override fun release(treeUri: String) {
     persisted -= treeUri
+    writable -= treeUri
   }
 
   override fun hasPersistedPermission(treeUri: String): Boolean = treeUri in persisted
+
+  override fun hasWritePermission(treeUri: String): Boolean = treeUri in writable
+
+  override fun createImage(treeUri: String, displayName: String): String {
+    if (treeUri !in writable) throw SecurityException("read only")
+    val document = FakeDocument.of(treeUri, displayName, lastModified = null, bytes = ByteArray(0))
+    documents += document
+    return document.document.uri
+  }
+
+  override fun openOutput(documentUri: String): OutputStream {
+    val index = documents.indexOfFirst { it.document.uri == documentUri }
+    check(index >= 0) { "missing $documentUri" }
+    if (documents[index].document.displayName == failWritingName) throw IOException("disk full")
+    return object : ByteArrayOutputStream() {
+      override fun close() {
+        val bytes = toByteArray()
+        val current = documents[index]
+        documents[index] = current.copy(document = current.document.copy(size = bytes.size.toLong()), bytes = bytes)
+      }
+    }
+  }
+
+  override fun delete(documentUri: String) {
+    documents.removeAll { it.document.uri == documentUri }
+  }
 
   override fun folderName(treeUri: String): String =
     if (folderExists) "名刺" else throw FolderUnavailableException()

@@ -4,7 +4,11 @@ A minimal Android app that turns business-card photos in a folder into vCard/CSV
 
 Pick a folder of card photos, analyze one image, review the candidates, and
 save them as cards. Saved cards export as vCard 4.0 or CSV through the share
-sheet. Analysis uses one of two auth methods:
+sheet. On devices with Google Play services, **撮影** on the home screen scans
+a card (front, and optionally back) with the ML Kit document scanner and saves
+it to the folder, which needs write access to the folder
+([ADR 0014](docs/adr/0014-capture-with-document-scanner-and-two-sided-cards.md)).
+Analysis uses one of two auth methods:
 
 - **API key (BYO)**: any OpenAI-compatible API, via Chat Completions. Always
   available.

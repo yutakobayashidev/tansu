@@ -1,6 +1,9 @@
 package dev.yutakobayashi.tansu.ui.home
 
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,15 +16,20 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -30,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -54,12 +63,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yutakobayashi.tansu.R
 import dev.yutakobayashi.tansu.appContainer
+import dev.yutakobayashi.tansu.data.capture.ScannerUnavailableException
 import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import dev.yutakobayashi.tansu.ui.export.ExportAction
 import dev.yutakobayashi.tansu.ui.settings.LocalSelectedAuthMethod
 import dev.yutakobayashi.tansu.ui.settings.settingsRequiredBody
 import dev.yutakobayashi.tansu.ui.theme.TansuTheme
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 
 /** 縮小画像を読み込む関数。読めなければ `null` を返す。 */
@@ -73,16 +84,51 @@ fun HomeScreen(
   modifier: Modifier = Modifier,
 ) {
   val container = LocalContext.current.appContainer
+  val activity = LocalActivity.current
+  val scanner = container.documentScanner
   val viewModel: HomeViewModel = viewModel {
-    HomeViewModel(container.authMethodSelection.isReady, container.folderRepository)
+    HomeViewModel(container.authMethodSelection.isReady, container.folderRepository, scanner)
   }
   val isSettingsComplete by viewModel.isSettingsComplete.collectAsStateWithLifecycle()
   val folder by viewModel.folder.collectAsStateWithLifecycle()
   val selectedFolder by viewModel.selectedFolder.collectAsStateWithLifecycle()
+  val canCapture by viewModel.canCapture.collectAsStateWithLifecycle()
+  val capture by viewModel.capture.collectAsStateWithLifecycle()
   val pickFolder =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-      uri?.let { viewModel.onFolderSelected(it.toString()) }
+      if (uri != null) viewModel.onFolderSelected(uri.toString()) else viewModel.onFolderPickCancelled()
     }
+  val scan =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+      val pages = if (result.resultCode == Activity.RESULT_OK) scanner.pages(result.data) else emptyList()
+      viewModel.onScanned(pages)
+    }
+  LaunchedEffect(capture) {
+    when (val current = capture) {
+      CaptureUiState.PickFolder -> {
+        pickFolder.launch(selectedFolder?.toUri())
+        viewModel.onCaptureLaunched()
+      }
+      CaptureUiState.Scan ->
+        // 状態を変えると、この効果ごと取り消される。撮影画面を開き終えてから変える。
+        try {
+          val intent = scanner.scanIntent(checkNotNull(activity))
+          scan.launch(IntentSenderRequest.Builder(intent).build())
+          viewModel.onCaptureLaunched()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: ScannerUnavailableException) {
+          viewModel.onScannerUnavailable()
+        } catch (_: Exception) {
+          viewModel.onScanFailed()
+        }
+      is CaptureUiState.Saved -> {
+        viewModel.onCaptureHandled()
+        onOpenImage(current.image)
+      }
+      else -> Unit
+    }
+  }
   // フォルダ選択や他の画面から戻ったときにも、フォルダの変更と解析の進み具合を反映する。
   LifecycleResumeEffect(viewModel) {
     viewModel.refresh()
@@ -98,6 +144,11 @@ fun HomeScreen(
     onPickFolder = { pickFolder.launch(selectedFolder?.toUri()) },
     loadThumbnail = thumbnails::load,
     exportAction = { ExportAction() },
+    canCapture = canCapture,
+    capture = capture,
+    onCapture = viewModel::onCaptureRequested,
+    onRepickFolderForCapture = viewModel::onRepickFolderForCapture,
+    onDismissCapture = viewModel::onCaptureHandled,
     modifier = modifier,
   )
 }
@@ -114,9 +165,30 @@ internal fun HomeScreen(
   onPickFolder: () -> Unit = {},
   loadThumbnail: ThumbnailLoader = { _, _ -> null },
   exportAction: @Composable () -> Unit = {},
+  canCapture: Boolean = false,
+  capture: CaptureUiState = CaptureUiState.Idle,
+  onCapture: () -> Unit = {},
+  onRepickFolderForCapture: () -> Unit = {},
+  onDismissCapture: () -> Unit = {},
 ) {
+  CaptureDialog(capture, onRepickFolder = onRepickFolderForCapture, onDismiss = onDismissCapture)
   Scaffold(
     modifier = modifier,
+    floatingActionButton = {
+      if (canCapture) {
+        val busy = capture == CaptureUiState.Saving
+        ExtendedFloatingActionButton(
+          onClick = { if (!busy) onCapture() },
+          modifier = Modifier.testTag(HomeTestTags.CAPTURE),
+        ) {
+          if (busy) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(12.dp))
+          }
+          Text(stringResource(if (busy) R.string.capture_saving else R.string.capture_action))
+        }
+      }
+    },
     topBar = {
       TopAppBar(
         title = { Text(stringResource(R.string.app_name)) },
@@ -147,6 +219,42 @@ internal fun HomeScreen(
         modifier = Modifier.weight(1f),
       )
     }
+  }
+}
+
+/** 撮影で利用者に伝えることがあれば、ダイアログで示す。 */
+@Composable
+private fun CaptureDialog(capture: CaptureUiState, onRepickFolder: () -> Unit, onDismiss: () -> Unit) {
+  when (capture) {
+    CaptureUiState.WriteNotPermitted ->
+      AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(HomeTestTags.CAPTURE_WRITE_NOT_PERMITTED),
+        title = { Text(stringResource(R.string.capture_write_not_permitted_title)) },
+        text = { Text(stringResource(R.string.capture_write_not_permitted_body)) },
+        confirmButton = {
+          TextButton(onClick = onRepickFolder, modifier = Modifier.testTag(HomeTestTags.CAPTURE_REPICK)) {
+            Text(stringResource(R.string.folder_repick))
+          }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.capture_cancel)) } },
+      )
+    CaptureUiState.ScannerUnavailable,
+    CaptureUiState.Failed ->
+      AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(HomeTestTags.CAPTURE_FAILED),
+        text = {
+          Text(
+            stringResource(
+              if (capture == CaptureUiState.ScannerUnavailable) R.string.capture_scanner_unavailable
+              else R.string.capture_failed
+            )
+          )
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.capture_ok)) } },
+      )
+    else -> Unit
   }
 }
 
@@ -339,6 +447,10 @@ object HomeTestTags {
   const val FOLDER_CHANGE = "home_folder_change"
   const val FOLDER_NAME = "home_folder_name"
   const val FOLDER_GRID = "home_folder_grid"
+  const val CAPTURE = "home_capture"
+  const val CAPTURE_WRITE_NOT_PERMITTED = "home_capture_write_not_permitted"
+  const val CAPTURE_REPICK = "home_capture_repick"
+  const val CAPTURE_FAILED = "home_capture_failed"
 
   fun progressBadge(progress: ImageProgress) = "home_progress_badge_${progress.name}"
 }
@@ -371,6 +483,7 @@ private fun HomeScreenFolderPreview() {
       isSettingsComplete = true,
       onOpenSettings = {},
       folder = FolderUiState.Loaded("名刺", PREVIEW_IMAGES),
+      canCapture = true,
     )
   }
 }
@@ -380,5 +493,19 @@ private fun HomeScreenFolderPreview() {
 private fun HomeScreenFolderUnavailablePreview() {
   TansuTheme {
     HomeScreen(isSettingsComplete = true, onOpenSettings = {}, folder = FolderUiState.Unavailable)
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun HomeScreenCaptureWriteNotPermittedPreview() {
+  TansuTheme {
+    HomeScreen(
+      isSettingsComplete = true,
+      onOpenSettings = {},
+      folder = FolderUiState.Loaded("名刺", PREVIEW_IMAGES),
+      canCapture = true,
+      capture = CaptureUiState.WriteNotPermitted,
+    )
   }
 }

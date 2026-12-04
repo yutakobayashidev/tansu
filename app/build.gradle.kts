@@ -111,6 +111,9 @@ dependencies {
   // 解析クライアントの型・スキーマ・指示文（ADR 0007）
   implementation(project(":analysis-core"))
 
+  // 撮影（ADR 0014）。撮影画面は Google Play 開発者サービスが出すので、カメラの権限は要らない
+  implementation(libs.mlkit.document.scanner)
+
   // Compose
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)

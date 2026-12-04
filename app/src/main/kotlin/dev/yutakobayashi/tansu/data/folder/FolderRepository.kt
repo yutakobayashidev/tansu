@@ -1,5 +1,7 @@
 package dev.yutakobayashi.tansu.data.folder
 
+import dev.yutakobayashi.tansu.data.capture.CaptureFileNames
+import dev.yutakobayashi.tansu.data.capture.CapturedPage
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.domain.Analysis
@@ -8,6 +10,7 @@ import dev.yutakobayashi.tansu.domain.FolderImage
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +30,22 @@ sealed interface FolderListing {
   /** フォルダ直下の画像。[images] は [FolderImage.NEWEST_FIRST] の順。 */
   data class Listed(val treeUri: String, val name: String, val images: List<FolderImage>) : FolderListing
 }
+
+/** 撮影した画像を保存できるか。 */
+sealed interface CaptureFolder {
+  data object NotSelected : CaptureFolder
+
+  /** 選んだフォルダが消えたか、読み取り権限を失った。 */
+  data object Unavailable : CaptureFolder
+
+  /** 読み取りだけを許可されている。書き込むにはフォルダを選び直す必要がある。 */
+  data object ReadOnly : CaptureFolder
+
+  data object Writable : CaptureFolder
+}
+
+/** 選んだフォルダに書き込む権限が無い。 */
+class FolderNotWritableException(cause: Throwable? = null) : Exception(cause)
 
 /**
  * 利用者が SAF で選んだフォルダを 1 つ保持し、その画像を列挙する（ADR 0002）。
@@ -48,7 +67,7 @@ class FolderRepository(
   /** 選んだフォルダの tree URI。未選択なら `null`。 */
   val selected: StateFlow<String?> = _selected.asStateFlow()
 
-  /** [treeUri] をフォルダにし、読み取り権限を永続化する。前のフォルダの権限は手放す。 */
+  /** [treeUri] をフォルダにし、読み取りと書き込みの権限を永続化する。前のフォルダの権限は手放す。 */
   suspend fun select(treeUri: String): Unit = withContext(ioDispatcher) {
     mutex.withLock {
       access.persist(treeUri)
@@ -61,6 +80,48 @@ class FolderRepository(
       _selected.value = treeUri
     }
   }
+
+  /** 撮影した画像を、選んだフォルダに保存できるか。 */
+  suspend fun captureFolder(): CaptureFolder = withContext(ioDispatcher) {
+    val treeUri = store.read() ?: return@withContext CaptureFolder.NotSelected
+    when {
+      !access.hasPersistedPermission(treeUri) -> CaptureFolder.Unavailable
+      !access.hasWritePermission(treeUri) -> CaptureFolder.ReadOnly
+      else -> CaptureFolder.Writable
+    }
+  }
+
+  /**
+   * 撮影した [pages] を、選んだフォルダに [CaptureFileNames] の名前で保存し、作った画像を順に返す。
+   *
+   * 1 ページなら `-1.jpg` だけを作る。途中で失敗したら、作った画像を消してから例外を投げる。
+   * 書き込む権限が無ければ [FolderNotWritableException]、それ以外で書けなければ [IOException]。
+   */
+  suspend fun saveCapture(pages: List<CapturedPage>, takenAt: LocalDateTime): List<FolderDocument> =
+    withContext(ioDispatcher) {
+      require(pages.isNotEmpty()) { "撮影したページがありません" }
+      val treeUri = store.read() ?: throw FolderNotWritableException()
+      if (!access.hasWritePermission(treeUri)) throw FolderNotWritableException()
+      val created = mutableListOf<FolderDocument>()
+      try {
+        CaptureFileNames.of(takenAt, pages.size).zip(pages).forEach { (name, page) ->
+          val uri = access.createImage(treeUri, name)
+          created += FolderDocument(uri, name, lastModified = null, size = null)
+          page.open().use { input -> access.openOutput(uri).use { output -> input.copyTo(output) } }
+        }
+      } catch (e: Exception) {
+        created.forEach { access.delete(it.uri) }
+        when (e) {
+          is SecurityException -> throw FolderNotWritableException(e)
+          is IOException -> throw e
+          // provider が document を作れないと IllegalArgumentException や IllegalStateException になる。
+          is IllegalArgumentException,
+          is IllegalStateException -> throw IOException(e)
+          else -> throw e
+        }
+      }
+      created
+    }
 
   /** フォルダ直下の画像を列挙する。進み具合はまだ付けない。 */
   suspend fun list(): FolderListing = withContext(ioDispatcher) {

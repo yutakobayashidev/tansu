@@ -2,6 +2,7 @@ package dev.yutakobayashi.tansu.data.folder
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import dev.yutakobayashi.tansu.data.capture.fakePage
 import dev.yutakobayashi.tansu.data.card.CardRepository
 import dev.yutakobayashi.tansu.data.card.SharedImageFiles
 import dev.yutakobayashi.tansu.data.card.SourceImageFiles
@@ -12,11 +13,15 @@ import dev.yutakobayashi.tansu.domain.FolderImage
 import dev.yutakobayashi.tansu.domain.ImageProgress
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -217,10 +222,74 @@ class FolderRepositoryTest {
   private fun document(name: String, lastModified: Long?, bytes: ByteArray? = NEW) =
     FakeDocument.of(TREE, name, lastModified, bytes)
 
+  @Test
+  fun captureFolderReflectsSelectionAndWritePermission() = runTest {
+    assertEquals(CaptureFolder.NotSelected, repository.captureFolder())
+
+    repository.select(TREE)
+    assertEquals(CaptureFolder.Writable, repository.captureFolder())
+
+    access.writable.clear()
+    assertEquals(CaptureFolder.ReadOnly, repository.captureFolder())
+
+    access.persisted.clear()
+    assertEquals(CaptureFolder.Unavailable, repository.captureFolder())
+  }
+
+  @Test
+  fun savingOnePageCreatesOnlyFrontImage() = runTest {
+    repository.select(TREE)
+
+    val saved = repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT)
+
+    assertEquals(listOf("tansu-20261204-093005-1.jpg"), saved.map { it.displayName })
+    assertEquals(listOf("tansu-20261204-093005-1.jpg"), access.documents.map { it.document.displayName })
+    assertArrayEquals(NEW, access.documents.single().bytes)
+  }
+
+  @Test
+  fun savingTwoPagesCreatesFrontThenBack() = runTest {
+    repository.select(TREE)
+
+    val saved = repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT)
+
+    assertEquals(listOf("tansu-20261204-093005-1.jpg", "tansu-20261204-093005-2.jpg"), saved.map { it.displayName })
+    assertEquals(saved.map { it.uri }, access.documents.map { it.document.uri })
+    assertArrayEquals(NEW, access.documents[0].bytes)
+    assertArrayEquals(AWAITING, access.documents[1].bytes)
+    // 保存した画像はフォルダの一覧に出る。
+    val listed = repository.list() as FolderListing.Listed
+    assertEquals(saved.map { it.uri }.toSet(), listed.images.map { it.uri }.toSet())
+  }
+
+  @Test
+  fun savingToReadOnlyFolderFailsWithoutCreatingImages() = runTest {
+    access.grantsWrite = false
+    repository.select(TREE)
+
+    val error = runCatching { repository.saveCapture(listOf(fakePage(NEW)), TAKEN_AT) }.exceptionOrNull()
+
+    assertTrue(error is FolderNotWritableException)
+    assertEquals(emptyList<FakeDocument>(), access.documents)
+  }
+
+  @Test
+  fun failedBackPageRemovesAlreadySavedFront() = runTest {
+    repository.select(TREE)
+    access.failWritingName = "tansu-20261204-093005-2.jpg"
+
+    val error =
+      runCatching { repository.saveCapture(listOf(fakePage(NEW), fakePage(AWAITING)), TAKEN_AT) }.exceptionOrNull()
+
+    assertTrue(error is IOException)
+    assertEquals(emptyList<FakeDocument>(), access.documents)
+  }
+
   private companion object {
     const val DATABASE = "folder-repository-test.db"
     const val TREE = "content://provider/tree/cards"
     const val OTHER_TREE = "content://provider/tree/other"
+    val TAKEN_AT: LocalDateTime = LocalDateTime.of(2026, 12, 4, 9, 30, 5)
     val NEW = ByteArray(1024) { (it * 7 % 253).toByte() }
     val AWAITING = ByteArray(1024) { (it * 11 % 251).toByte() }
     val COMPLETED = ByteArray(1024) { (it * 13 % 241).toByte() }

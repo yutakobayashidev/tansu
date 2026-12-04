@@ -9,7 +9,9 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.core.net.toUri
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 
 /** フォルダが消えた、または読み取り権限を失ったため、列挙も読み出しもできない。 */
 class FolderUnavailableException(cause: Throwable? = null) : Exception(cause)
@@ -28,14 +30,34 @@ data class FolderDocument(
  * URI は文字列で受け渡す。
  */
 interface FolderAccess {
-  /** 読み取り権限を永続化する。 */
+  /**
+   * 権限を永続化する。読み取りと書き込みの両方を取り、書き込みを渡されなければ読み取りだけを取る。
+   *
+   * 書き込みは、撮影した画像をフォルダに保存するために要る（ADR 0014）。
+   */
   fun persist(treeUri: String)
 
-  /** 永続化した読み取り権限を手放す。既に失っていても例外にしない。 */
+  /** 永続化した権限を手放す。既に失っていても例外にしない。 */
   fun release(treeUri: String)
 
   /** 永続化した読み取り権限がまだ残っているか。 */
   fun hasPersistedPermission(treeUri: String): Boolean
+
+  /** 永続化した書き込み権限が残っているか。 */
+  fun hasWritePermission(treeUri: String): Boolean
+
+  /**
+   * フォルダ直下に JPEG の document を作り、その URI を返す。
+   *
+   * 同じ名前があれば provider が名前を変えることがある。書き込めなければ [SecurityException] か [java.io.IOException]。
+   */
+  fun createImage(treeUri: String, displayName: String): String
+
+  /** document を書き込み用に開く。呼び出し側が閉じる。 */
+  fun openOutput(documentUri: String): OutputStream
+
+  /** document を消す。消せなくても例外にしない。 */
+  fun delete(documentUri: String)
 
   /** フォルダの表示名。読めなければ [FolderUnavailableException]。 */
   fun folderName(treeUri: String): String
@@ -50,12 +72,23 @@ interface FolderAccess {
 class SafFolderAccess(private val resolver: ContentResolver) : FolderAccess {
 
   override fun persist(treeUri: String) {
-    resolver.takePersistableUriPermission(treeUri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val uri = treeUri.toUri()
+    try {
+      resolver.takePersistableUriPermission(uri, READ_WRITE)
+    } catch (_: SecurityException) {
+      // provider が書き込みを渡さなかった。読み取りだけでもフォルダの一覧は使える。
+      resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
   }
 
   override fun release(treeUri: String) {
+    val uri = treeUri.toUri()
+    val held = resolver.persistedUriPermissions.firstOrNull { it.uri == uri } ?: return
+    val flags =
+      (if (held.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+        (if (held.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
     try {
-      resolver.releasePersistableUriPermission(treeUri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      resolver.releasePersistableUriPermission(uri, flags)
     } catch (_: SecurityException) {
       // 既に権限を失っている。手放すものは残っていない。
     }
@@ -64,6 +97,31 @@ class SafFolderAccess(private val resolver: ContentResolver) : FolderAccess {
   override fun hasPersistedPermission(treeUri: String): Boolean {
     val uri = treeUri.toUri()
     return resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+  }
+
+  override fun hasWritePermission(treeUri: String): Boolean {
+    val uri = treeUri.toUri()
+    return resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+  }
+
+  override fun createImage(treeUri: String, displayName: String): String {
+    val tree = treeUri.toUri()
+    val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    val created =
+      DocumentsContract.createDocument(resolver, folder, JPEG_MIME_TYPE, displayName)
+        ?: throw IOException("document を作れませんでした")
+    return created.toString()
+  }
+
+  override fun openOutput(documentUri: String): OutputStream =
+    resolver.openOutputStream(documentUri.toUri(), "w") ?: throw FileNotFoundException(documentUri)
+
+  override fun delete(documentUri: String) {
+    try {
+      DocumentsContract.deleteDocument(resolver, documentUri.toUri())
+    } catch (_: Exception) {
+      // 消せなかった画像はフォルダに残る。一覧で利用者が気づける。
+    }
   }
 
   override fun folderName(treeUri: String): String = unavailableOnFailure {
@@ -142,6 +200,9 @@ class SafFolderAccess(private val resolver: ContentResolver) : FolderAccess {
     }
 
   private companion object {
+    const val READ_WRITE = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    const val JPEG_MIME_TYPE = "image/jpeg"
+
     val PROJECTION =
       arrayOf(
         Document.COLUMN_DOCUMENT_ID,
