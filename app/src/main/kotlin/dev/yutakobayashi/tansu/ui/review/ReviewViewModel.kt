@@ -94,6 +94,14 @@ class ReviewViewModel(
   private val _state = MutableStateFlow<ReviewUiState>(ReviewUiState.Loading)
   val state: StateFlow<ReviewUiState> = _state.asStateFlow()
 
+  private val _nextToReview = MutableStateFlow<FolderImage?>(null)
+
+  /**
+   * 保存してレビューを終えたとき（[ReviewUiState.Done]）に、続けて確認する画像。確認待ちがほかに無ければ `null`。
+   * 画像を削除して終えたときも `null` で、一覧に戻る。
+   */
+  val nextToReview: StateFlow<FolderImage?> = _nextToReview.asStateFlow()
+
   private val _deletionFailure = MutableStateFlow<ImageDeletion?>(null)
 
   /** フォルダの画像ごとの削除ができなかった理由。画面が伝えたら [onDeletionFailureShown] で消す。 */
@@ -306,6 +314,15 @@ class ReviewViewModel(
     _state.value = current.copy(isSaving = true)
     viewModelScope.launch {
       cards.completeReview(hash, current.review.confirm())
+      // 確認待ちがほかにもあれば、続けて確認できるよう、次の画像を先に決めておく。
+      _nextToReview.value =
+        try {
+          folders.nextAwaitingReview(except = documentUri)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          null
+        }
       _state.value = ReviewUiState.Done
     }
   }

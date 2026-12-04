@@ -7,6 +7,7 @@ import dev.yutakobayashi.tansu.data.card.TansuDatabase
 import dev.yutakobayashi.tansu.domain.Analysis
 import dev.yutakobayashi.tansu.domain.ContentHash
 import dev.yutakobayashi.tansu.domain.FolderImage
+import dev.yutakobayashi.tansu.domain.ImageProgress
 import dev.yutakobayashi.tansu.domain.TwoSidedCard
 import java.io.IOException
 import java.io.InputStream
@@ -245,6 +246,16 @@ class FolderRepository(
     val input = withContext(ioDispatcher) { access.open(image.uri) }
     cards.importBack(front, input)
     return true
+  }
+
+  /**
+   * 次に確認する画像。一覧の順（更新日時の新しい順）で最初の `確認待ち` の画像を返す。[except] は除く。
+   *
+   * 連続撮影（ADR 0015）でたまった確認待ちを、1 枚ずつ続けて確認できるようにする。無ければ `null`。
+   */
+  suspend fun nextAwaitingReview(except: String): FolderImage? {
+    val listing = list() as? FolderListing.Listed ?: return null
+    return withProgress(listing.images).firstOrNull { it.uri != except && it.progress == ImageProgress.AwaitingReview }
   }
 
   /**
