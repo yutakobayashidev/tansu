@@ -46,6 +46,7 @@
 
 - 版は `gradle.properties` の `tansu.version`（`x.y.z`）だけで決める。`versionName` はその値、`versionCode` は `x * 10000 + y * 100 + z` とする。版を上げれば `versionCode` も増える
 - リリースのタグは `v` を付けた同じ値（`v0.1.0`）とする。Obtainium は先頭の `v` を無視して `versionName` と比べる
+- 先行版のチャネルは作らない。`0.y.z` の間は、すべての版を開発中の版として扱う（SemVer 2.0.0 の 4 節）。安定版と先行版を分ける必要が出たら、`v0.2.0-alpha.1` のようなタグを GitHub の pre-release として出す形を足す。Obtainium は、pre-release を含めるかをアプリごとに選べる
 - 1 つのリリースに置く APK は 1 個（`tansu-x.y.z.apk`）とする。SIWC を外したビルド（ADR 0006）は置かない
 
 ### リリースの CI
