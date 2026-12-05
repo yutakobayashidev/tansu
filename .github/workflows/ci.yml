@@ -64,7 +64,7 @@ jobs:
         run: |
           # apkanalyzer が失敗したら、ここでステップを止める。
           packages=$(nix develop --command apkanalyzer dex packages app/build/outputs/apk/debug/app-debug.apk)
-          count=$(grep -c '^C .*dev\.yutakobayashi\.yosuga\.siwc\.' <<<"$packages" || true)
+          count=$(grep -c '^C .*com\.yutakobayashi\.yosuga\.siwc\.' <<<"$packages" || true)
           echo "SIWC classes in the APK: $count"
           if [ "$SIWC" = "true" ] && [ "$count" -eq 0 ]; then
             echo "::error::yosuga.siwc=true but the APK has no SIWC classes"
