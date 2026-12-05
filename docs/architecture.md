@@ -219,7 +219,7 @@ coroutine or an unexpected exception cannot leave an analysis stuck in
 
 ## Stored data
 
-All structured data is in one Room database. Until the first release it has no
+All structured data is in one Room database. Until 1.0.0 it has no
 migrations: a schema change raises the version and the database is recreated
 (see AGENTS.md).
 

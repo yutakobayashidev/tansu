@@ -71,6 +71,12 @@ Releases are signed APKs on GitHub Releases, updated on the device with
 [Obtainium](https://github.com/ImranR98/Obtainium)
 ([ADR 0020](docs/adr/0020-distribute-signed-apk-on-github-releases.md)).
 
+Versions before 1.0.0 are development versions. A patch release (`0.1.z`)
+keeps saved cards. A minor release (`0.y.0`) may change the database, and then
+updating to it erases saved cards and analyses; the release notes say so. The
+photos in the folder stay, so cards can be analyzed again, and cards synced to
+contacts stay in contacts.
+
 To check that an APK is ours:
 
 - Package name: `com.yutakobayashi.yosuga`

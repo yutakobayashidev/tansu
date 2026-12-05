@@ -22,12 +22,15 @@ AVD. Report actual results and explicitly identify checks that could not run.
 Select devices explicitly with `adb -s SERIAL`; development and analysis use
 different emulator ports. Read command help before relying on CLI flags.
 
-Until the first release (docs/adr/0020) the Room database has no migrations: when an
-entity changes, bump `version` in `YosugaDatabase` and let it recreate the database.
-Saved cards are lost on that upgrade; say so in the PR. Do not add `AutoMigration`s.
+Until 1.0.0 (docs/adr/0020) the Room database has no migrations: when an entity
+changes, bump `version` in `YosugaDatabase` and let it recreate the database.
+Saved cards are lost on that upgrade, so raise the minor version with it and say
+so in the PR and the release notes. A patch release must not change an entity.
+Do not add `AutoMigration`s.
 
 The app version lives only in `yosuga.version` in `gradle.properties`; a release is the
-tag `v` + that value. Read "Releasing" in README.md before changing
+tag `v` + that value. Patch = fixes that keep saved cards, minor = features (and,
+before 1.0.0, database changes). Read "Releasing" in README.md before changing
 `.github/workflows/release.yml` or `scripts/sign-apk`.
 
 ## Analysis
