@@ -90,7 +90,12 @@ class SiwcSignInLauncher(
                   openCustomTab(host, url)
                 }
               },
-              onCallbackReceived = { withContext(Dispatchers.Main.immediate) { bringToFront(returnTo) } },
+              onCallbackReceived = {
+                withContext(Dispatchers.Main.immediate) { bringToFront(returnTo) }
+                // 裏にある間は通信を止められている（Android 15 以降）。前面に戻って通信できるようになってから、
+                // トークンを交換する。
+                awaitNetwork(isAvailable = appContext::hasActiveNetwork)
+              },
             )
           } catch (e: CancellationException) {
             throw e
