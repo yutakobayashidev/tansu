@@ -121,7 +121,7 @@ There is no dependency injection framework. `AppContainer` in
 `YosugaApplication.kt` builds each shared object lazily, once per process, and
 ViewModels take what they need from it. Navigation uses Navigation 3; the
 destinations are the `NavKey`s in `NavigationKeys.kt`: `Home`, `Review`,
-`SavedImages`, `ImageDetail`, `Duplicates` and `Settings`.
+`SavedImages`, `ImageDetail`, `EditCard`, `Duplicates` and `Settings`.
 
 | Package | Responsibility |
 | --- | --- |
@@ -133,7 +133,7 @@ destinations are the `NavKey`s in `NavigationKeys.kt`: `Home`, `Review`,
 | `data.qr`, `data.capture` | Wrappers around the ML Kit barcode and document scanners, and the vCard / MECARD parser for QR contents. |
 | `data.contacts` | Writes saved cards to the contacts provider and tracks what it last wrote. |
 | `export` | Builds vCard 4.0 and CSV from saved cards. |
-| `ui.*` | One package per screen, each with a screen composable and a ViewModel. |
+| `ui.*` | One package per screen, each with a screen composable and a ViewModel. `ui.edit` edits a saved card. |
 
 ## From image to saved card
 
@@ -276,6 +276,13 @@ replaces it:
   and the folder list keeps showing the image as completed; the image detail
   says the re-analysis did not finish and offers to run it again.
 
+A saved card can be edited by hand (ADR 0024). The card remembers the names of
+the fields that were changed (`card.edited_fields`). When a re-analyzed card
+inherits that card's `UID`, the edited values are kept by default, and the
+review screen lists each edited field whose new reading differs so the user
+can pick either value. A field stays marked as edited only while its edited
+value is kept.
+
 Candidates can therefore exist under a `Failed` analysis. They are not shown
 until the user restores them.
 
@@ -340,6 +347,7 @@ erDiagram
   card {
     string uid PK
     string source_image FK
+    list edited_fields
   }
   card_merged_image {
     string uid PK

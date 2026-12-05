@@ -64,6 +64,7 @@ internal fun Card.toEntity(
   sourceImage: ContentHash,
   provenance: ProvenanceColumns? = null,
   createdAt: Long? = null,
+  editedFields: Set<CardField> = emptySet(),
 ) = CardEntity(
   uid = uid.toString(),
   sourceImage = sourceImage.value,
@@ -71,7 +72,13 @@ internal fun Card.toEntity(
   details = details.toColumns(),
   provenance = provenance,
   createdAt = createdAt,
+  // 並びを固定し、同じ集合が同じ JSON になるようにする。
+  editedFields = editedFields.map { it.name }.sorted(),
 )
+
+/** 手で直した項目。知らない名前（新しい版が書いた値）は読み飛ばす。 */
+internal fun CardEntity.editedFieldSet(): Set<CardField> =
+  editedFields.mapNotNullTo(LinkedHashSet()) { name -> CardField.entries.firstOrNull { it.name == name } }
 
 internal fun AnalysisProvenance.toColumns() = ProvenanceColumns(model, promptVersion, analyzedAtMillis)
 

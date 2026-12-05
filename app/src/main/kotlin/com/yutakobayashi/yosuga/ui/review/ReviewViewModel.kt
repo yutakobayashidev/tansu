@@ -16,6 +16,9 @@ import com.yutakobayashi.yosuga.domain.AffiliationSource
 import com.yutakobayashi.yosuga.domain.Analysis
 import com.yutakobayashi.yosuga.domain.AnalysisStatus
 import com.yutakobayashi.yosuga.domain.Card
+import com.yutakobayashi.yosuga.domain.withFieldsFrom
+import com.yutakobayashi.yosuga.domain.values
+import com.yutakobayashi.yosuga.domain.CardField
 import com.yutakobayashi.yosuga.domain.CardMerge
 import com.yutakobayashi.yosuga.domain.ContentHash
 import com.yutakobayashi.yosuga.domain.DuplicateMatch
@@ -69,6 +72,13 @@ sealed interface ReviewUiState {
     val duplicates: Map<Int, DuplicateMatch> = emptyMap(),
     /** 利用者が選び直した、重複の扱い。選んでいない候補は [duplicateChoice] の既定になる。 */
     val choices: Map<Int, DuplicateChoice> = emptyMap(),
+    /**
+     * 候補の位置ごとの、手で直した値と新しい読み取りが食い違う項目（ADR 0024）。解析し直したときだけ入る。
+     * 既定では手で直した値を残す。
+     */
+    val editConflicts: Map<Int, List<EditConflict>> = emptyMap(),
+    /** 利用者が「新しい読み取りを使う」と選んだ項目。 */
+    val newReadings: Map<Int, Set<CardField>> = emptyMap(),
   ) : ReviewUiState {
     /** [index] の候補の、重複の扱い。重複が無ければ `null`。 */
     fun duplicateChoice(index: Int): DuplicateChoice? =
@@ -105,6 +115,14 @@ enum class DuplicateChoice {
 }
 
 /** 解析が失敗した理由。画面の文言を選ぶのに使う。 */
+/**
+ * 手で直した項目が、解析し直した読み取りと食い違っていること（ADR 0024）。
+ *
+ * @property edited 保存済みの名刺にある、手で直した値。
+ * @property read 新しい読み取りの値。
+ */
+data class EditConflict(val field: CardField, val edited: List<String>, val read: List<String>)
+
 sealed interface Failure {
   data class Analysis(val reason: AnalysisFailure) : Failure
 
@@ -244,6 +262,7 @@ class ReviewViewModel(
             state.copy(
               replaces = cards.cards(hash).size,
               duplicates = duplicates.matches(hash, state.review.candidates.map { it.candidate }),
+              editConflicts = editConflicts(hash, state.review),
             )
           } else {
             state
@@ -378,7 +397,42 @@ class ReviewViewModel(
   fun select(index: Int, include: Boolean) {
     val current = _state.value as? ReviewUiState.Reviewing ?: return
     if (current.isSaving) return
-    _state.value = current.copy(review = current.review.select(index, include))
+    val review = current.review.select(index, include)
+    _state.value = current.copy(review = review)
+    // 保存する候補が変わると、手で直した名刺を引き継ぐ候補も変わりうる。
+    val hash = sourceImage ?: return
+    viewModelScope.launch {
+      val conflicts = editConflicts(hash, review)
+      val latest = _state.value as? ReviewUiState.Reviewing ?: return@launch
+      if (latest.review == review) _state.value = latest.copy(editConflicts = conflicts)
+    }
+  }
+
+  /** [index] の候補の [field] に、新しい読み取りを使うか、手で直した値を残すかを選ぶ（ADR 0024）。 */
+  fun chooseEdit(index: Int, field: CardField, useNewReading: Boolean) {
+    val current = _state.value as? ReviewUiState.Reviewing ?: return
+    if (current.isSaving || current.editConflicts[index].orEmpty().none { it.field == field }) return
+    val chosen = current.newReadings[index].orEmpty()
+    _state.value = current.copy(newReadings = current.newReadings + (index to if (useNewReading) chosen + field else chosen - field))
+  }
+
+  /**
+   * 保存する候補のうち、手で直した名刺を引き継ぐものについて、新しい読み取りと食い違う項目を返す。
+   */
+  private suspend fun editConflicts(hash: ContentHash, review: ReadResultReview): Map<Int, List<EditConflict>> {
+    val indices = review.selected.sorted()
+    val confirmed = review.confirm()
+    val edits = cards.editsToCarryOver(hash, confirmed)
+    return indices.zip(confirmed).mapNotNull { (index, card) ->
+      val edit = edits[card.uid] ?: return@mapNotNull null
+      val conflicts =
+        edit.fields.mapNotNull { field ->
+          val edited = edit.previous.values(field)
+          val read = card.values(field)
+          if (edited == read) null else EditConflict(field, edited, read)
+        }
+      if (conflicts.isEmpty()) null else index to conflicts
+    }.toMap()
   }
 
   /** [index] の候補の、重複の扱いを選ぶ。 */
@@ -403,7 +457,19 @@ class ReviewViewModel(
       // 同じ保存済みの名刺に 2 件以上まとめるときは、まとめた結果に重ねる。
       val merges = LinkedHashMap<Uid, Card>()
       val keptSeparate = ArrayList<Pair<Uid, Uid>>()
-      current.review.selected.sorted().zip(current.review.confirm()).forEach { (index, card) ->
+      val indices = current.review.selected.sorted()
+      val confirmed = current.review.confirm()
+      // 手で直した名刺を引き継ぐ候補には、手で直した値を残す。利用者が新しい読み取りを選んだ項目だけ替える（ADR 0024）。
+      val edits = cards.editsToCarryOver(hash, confirmed)
+      val edited = HashMap<Uid, Set<CardField>>()
+      val reviewed =
+        indices.zip(confirmed).map { (index, card) ->
+          val edit = edits[card.uid] ?: return@map index to card
+          val kept = edit.fields - current.newReadings[index].orEmpty()
+          edited[card.uid] = kept
+          index to card.withFieldsFrom(edit.previous, kept)
+        }
+      reviewed.forEach { (index, card) ->
         val match = current.duplicates[index]
         val choice = current.duplicateChoice(index)
         if (match == null || choice == null || choice == DuplicateChoice.Separate) {
@@ -417,7 +483,7 @@ class ReviewViewModel(
           merges[match.card.uid] = CardMerge.merge(existing, card, affiliation, DuplicateFinder::phoneKey)
         }
       }
-      cards.completeReview(hash, separate, merges.values.toList(), keptSeparate)
+      cards.completeReview(hash, separate, merges.values.toList(), keptSeparate, edited)
       // 確認待ちがほかにもあれば、続けて確認できるよう、次の画像を先に決めておく。
       _nextToReview.value =
         try {

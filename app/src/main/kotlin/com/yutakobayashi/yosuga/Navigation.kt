@@ -8,12 +8,15 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.yutakobayashi.yosuga.domain.ContentHash
+import com.yutakobayashi.yosuga.domain.Uid
 import com.yutakobayashi.yosuga.ui.detail.ImageDetailScreen
 import com.yutakobayashi.yosuga.ui.detail.SavedImagesScreen
 import com.yutakobayashi.yosuga.ui.duplicates.DuplicatesScreen
+import com.yutakobayashi.yosuga.ui.edit.EditCardScreen
 import com.yutakobayashi.yosuga.ui.home.HomeScreen
 import com.yutakobayashi.yosuga.ui.review.ReviewScreen
 import com.yutakobayashi.yosuga.ui.settings.SettingsScreen
+import java.util.UUID
 
 @Composable
 fun MainNavigation() {
@@ -84,8 +87,10 @@ fun MainNavigation() {
                 backStack.add(Review(image.uri, image.displayName))
               }
             },
+            onEditCard = { uid -> push(key, EditCard(uid.toString())) },
           )
         }
+        entry<EditCard> { key -> EditCardScreen(uid = Uid(UUID.fromString(key.uid)), onBack = { pop(key) }) }
         entry<Settings> { key -> SettingsScreen(onBack = { pop(key) }) }
       },
   )

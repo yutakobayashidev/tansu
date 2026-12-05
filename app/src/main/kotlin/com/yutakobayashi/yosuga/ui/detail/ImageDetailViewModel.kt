@@ -223,6 +223,17 @@ class ImageDetailViewModel(
     }
   }
 
+  /** 保存済みの名刺を読み直す。編集画面から戻ったときに呼ぶ。操作の途中なら何もしない。 */
+  fun refresh() {
+    val current = _state.value as? ImageDetailUiState.Loaded ?: return
+    if (current.isBusy) return
+    viewModelScope.launch {
+      val loaded = load()
+      // 読み直している間に操作が始まっていたら、その状態を上書きしない。
+      if (_state.value == current) _state.value = loaded
+    }
+  }
+
   /** スキャナを開けなかった。 */
   fun onBackScanFailed() {
     viewModelScope.launch { _events.send(ImageDetailEvent.AddBackFailed(BackAdditionFailure.ScanFailed)) }

@@ -80,6 +80,7 @@ import com.yutakobayashi.yosuga.ui.common.DeleteImageAction
 import com.yutakobayashi.yosuga.ui.common.canCaptureBack
 import com.yutakobayashi.yosuga.ui.common.duplicateReasonText
 import com.yutakobayashi.yosuga.ui.common.failureMessage
+import com.yutakobayashi.yosuga.ui.common.label
 import com.yutakobayashi.yosuga.ui.common.nameParts
 import com.yutakobayashi.yosuga.ui.common.rememberBackCapture
 import com.yutakobayashi.yosuga.ui.home.FolderThumbnails
@@ -152,6 +153,7 @@ fun ReviewScreen(
     onSelect = viewModel::select,
     onSave = viewModel::save,
     onChooseDuplicate = viewModel::chooseDuplicate,
+    onChooseEdit = viewModel::chooseEdit,
     onDeleteImage = viewModel::deleteImage,
     onAddBack = if (canCaptureBack) captureBack else null,
     loadImage = { sizePx -> images.load(FolderImage(documentUri, displayName, null, null), sizePx) },
@@ -173,6 +175,8 @@ internal fun ReviewScreen(
   onSave: () -> Unit,
   modifier: Modifier = Modifier,
   onChooseDuplicate: (index: Int, choice: DuplicateChoice) -> Unit = { _, _ -> },
+  /** 手で直した値を残すか、新しい読み取りを使うかを選ぶ（ADR 0024）。 */
+  onChooseEdit: (index: Int, field: CardField, useNewReading: Boolean) -> Unit = { _, _, _ -> },
   onDeleteImage: () -> Unit = {},
   /** 解析し直す前の読み取り結果の確認に戻る（ADR 0016）。 */
   onRestorePreviousResult: () -> Unit = {},
@@ -262,7 +266,14 @@ internal fun ReviewScreen(
             if (state.review.isNoCardsFound) {
               NoCardsFound(enabled = !state.isSaving, onClose = onSave)
             } else {
-              Candidates(state, enabled = !state.isSaving, onSelect = onSelect, onChooseDuplicate = onChooseDuplicate, onSave = onSave)
+              Candidates(
+                state,
+                enabled = !state.isSaving,
+                onSelect = onSelect,
+                onChooseDuplicate = onChooseDuplicate,
+                onChooseEdit = onChooseEdit,
+                onSave = onSave,
+              )
             }
         }
       }
@@ -390,6 +401,7 @@ private fun Candidates(
   enabled: Boolean,
   onSelect: (index: Int, include: Boolean) -> Unit,
   onChooseDuplicate: (index: Int, choice: DuplicateChoice) -> Unit,
+  onChooseEdit: (index: Int, field: CardField, useNewReading: Boolean) -> Unit,
   onSave: () -> Unit,
 ) {
   val review = state.review
@@ -415,6 +427,9 @@ private fun Candidates(
         duplicate = state.duplicates[index],
         duplicateChoice = state.duplicateChoice(index),
         onChooseDuplicate = { onChooseDuplicate(index, it) },
+        editConflicts = state.editConflicts[index].orEmpty(),
+        newReadings = state.newReadings[index].orEmpty(),
+        onChooseEdit = { field, useNewReading -> onChooseEdit(index, field, useNewReading) },
       )
     }
     val count = review.selected.size
@@ -438,6 +453,9 @@ private fun CandidatePage(
   duplicate: DuplicateMatch? = null,
   duplicateChoice: DuplicateChoice? = null,
   onChooseDuplicate: (DuplicateChoice) -> Unit = {},
+  editConflicts: List<EditConflict> = emptyList(),
+  newReadings: Set<CardField> = emptySet(),
+  onChooseEdit: (field: CardField, useNewReading: Boolean) -> Unit = { _, _ -> },
 ) {
   val attention = review.attention
   val colors = attentionColors(attention)
@@ -477,7 +495,62 @@ private fun CandidatePage(
       if (duplicate != null && duplicateChoice != null && selected) {
         DuplicateNotice(index, duplicate, duplicateChoice, enabled, onChooseDuplicate)
       }
+      // 手で直した値と新しい読み取りが食い違う項目（ADR 0024）。保存する候補にだけ出す。
+      if (editConflicts.isNotEmpty() && selected) {
+        EditConflicts(index, editConflicts, newReadings, enabled, onChooseEdit)
+      }
       Properties(index, review)
+    }
+  }
+}
+
+/** 手で直した値を残すか、新しい読み取りに替えるかを、項目ごとに選ばせる（ADR 0024）。既定は手で直した値。 */
+@Composable
+private fun EditConflicts(
+  index: Int,
+  conflicts: List<EditConflict>,
+  newReadings: Set<CardField>,
+  enabled: Boolean,
+  onChoose: (field: CardField, useNewReading: Boolean) -> Unit,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    shape = RoundedCornerShape(4.dp),
+    modifier = Modifier.fillMaxWidth().testTag(ReviewTestTags.editConflicts(index)),
+  ) {
+    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(stringResource(R.string.edit_conflicts_title), style = MaterialTheme.typography.titleSmall)
+      Text(stringResource(R.string.edit_conflicts_body), style = MaterialTheme.typography.bodySmall)
+      val empty = stringResource(R.string.edit_conflict_empty)
+      conflicts.forEach { conflict ->
+        val useNew = conflict.field in newReadings
+        Text(stringResource(conflict.field.label()), style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.selectableGroup()) {
+          listOf(false to conflict.edited, true to conflict.read).forEach { (isNew, values) ->
+            Row(
+              Modifier.fillMaxWidth()
+                .selectable(
+                  selected = isNew == useNew,
+                  enabled = enabled,
+                  role = Role.RadioButton,
+                  onClick = { onChoose(conflict.field, isNew) },
+                )
+                .padding(vertical = 6.dp)
+                .testTag(ReviewTestTags.editChoice(index, conflict.field, isNew)),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              RadioButton(selected = isNew == useNew, onClick = null, enabled = enabled)
+              val text = values.joinToString("\n").ifEmpty { empty }
+              Text(
+                stringResource(if (isNew) R.string.edit_conflict_new else R.string.edit_conflict_keep, text),
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+          }
+        }
+      }
     }
   }
 }
@@ -707,6 +780,11 @@ object ReviewTestTags {
   const val REPLACES_NOTICE = "review_replaces_notice"
   const val ANALYZE_BUTTON = "review_analyze_button"
   const val PREVIOUS_RESULT = "review_previous_result"
+
+  fun editConflicts(index: Int) = "review_edit_conflicts_$index"
+
+  fun editChoice(index: Int, field: CardField, useNewReading: Boolean) =
+    "review_edit_choice_${index}_${field.name}_${if (useNewReading) "new" else "kept"}"
   const val ANALYZING = "review_analyzing"
   const val FAILURE = "review_failure"
   const val FAILURE_OPEN_SETTINGS = "review_failure_open_settings"

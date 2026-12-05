@@ -34,8 +34,12 @@ data class Candidate(
   }
 }
 
-/** 名刺の項目の種類。QR コードから読んだ値の記録に使う。 */
-enum class CardField { Fn, N, Org, OrgUnit, Title, Tel, TelCell, Fax, Email, Adr, Url }
+/**
+ * 名刺の項目の種類。QR コードから読んだ値の記録と、利用者が手で直した項目の記録（ADR 0024）に使う。
+ *
+ * 名前で保存するので、並べ替えてよいが、名前は変えない。
+ */
+enum class CardField { Fn, FnAlt, N, Org, OrgAlt, OrgUnit, Title, Tel, TelCell, Fax, Email, Adr, Url, Social, Note }
 
 /** QR コードから読んだ値 1 つ。 */
 data class QrValue(val field: CardField, val value: PropertyValue)
