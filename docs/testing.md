@@ -303,3 +303,21 @@ adb -s PHONE_TAILSCALE_IP:5555 shell getprop ro.product.model
 The TCP mode lasts until the phone reboots. Port 5555 is open on every network
 the phone joins, and any computer already authorized for adb gets full access,
 so avoid public Wi-Fi while it is on.
+
+## README screenshots
+
+The screenshots in the README come from a Maestro flow that runs the debug
+build with fictional cards and a fake analysis client, so no request is sent
+and no real card appears. To retake them, with the emulator running as above:
+
+```bash
+.maestro/setup-demo.sh emulator-5554
+android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/demo.yaml
+scripts/readme-screenshots "$(ls -d .android-dev/maestro-home/.maestro/tests/*/demo/takeScreenshot | tail -1)"
+```
+
+`setup-demo.sh` pushes the card images in `.maestro/fixtures/demo/` and turns
+on the system UI demo mode, which fixes the clock and status icons. Turn it off
+with `adb -s emulator-5554 shell am broadcast -a com.android.systemui.demo -e command exit`.
+The flow saves `home.png`, `review.png` and `detail.png`; the script joins
+them into `docs/images/screenshots.png`.

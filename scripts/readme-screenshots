@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# README の画面写真（docs/images/screenshots.png）を、.maestro/demo.yaml が撮った 3 枚から作る。
+# 手順は docs/testing.md の「README screenshots」にある。ImageMagick 7（magick）が要る。
+#
+#   scripts/readme-screenshots DIR   # DIR は home.png・review.png・detail.png のある場所
+set -euo pipefail
+source_dir=${1:?usage: readme-screenshots DIR}
+out=$(cd "$(dirname "$0")/.." && pwd)/docs/images/screenshots.png
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+magick -size 540x960 xc:none -fill white -draw 'roundrectangle 0,0 539,959 30,30' "$work/mask.png"
+for name in home review detail; do
+  magick "$source_dir/$name.png" -resize '540x960!' "$work/mask.png" -alpha off -compose CopyOpacity -composite \
+    \( +clone -background '#00000050' -shadow 50x12+0+8 \) +swap -background none -layers merge +repage \
+    "$work/$name.png"
+done
+magick "$work/home.png" "$work/review.png" "$work/detail.png" -background none +smush 4 "$work/row.png"
+magick "$work/row.png" -background '#f3f1f6' -gravity center -extent '%[fx:w+60]x%[fx:h+40]' -flatten -strip "$out"
+echo "Wrote $out"
