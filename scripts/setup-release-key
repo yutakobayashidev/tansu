@@ -14,6 +14,8 @@ environment=release
 alias=yosuga
 title="yosuga release signing key"
 file=yosuga-release.p12
+# 1Password に添付するときの名前。代入の書式では `.` がセクションの区切りになるので、`.` を含めない。
+attachment=keystore
 dname=${DNAME:-CN=Yuta Kobayashi, C=JP}
 
 die() {
@@ -60,15 +62,21 @@ item=$(op item template get Password |
   jq --arg title "$title" --arg password "$KEYSTORE_PASSWORD" \
     '.title = $title | (.fields[] | select(.id == "password") | .value) = $password' |
   op item create --format=json - \
-    "alias[text]=$alias" "sha256[text]=$fingerprint" "dname[text]=$dname" "$file[file]=$keystore")
+    "alias[text]=$alias" "sha256[text]=$fingerprint" "dname[text]=$dname" "$attachment[file]=$keystore")
 item_id=$(jq -r '.id' <<<"$item")
 vault_id=$(jq -r '.vault.id' <<<"$item")
 
 # 1Password から読み戻し、同じ鍵とパスワードが入ったことを確かめてから GitHub に登録する。
-op read --out-file "$work/readback.p12" "op://$vault_id/$item_id/$file" >/dev/null
-cmp -s "$keystore" "$work/readback.p12" || die "1Password に置いた鍵が、作った鍵と一致しない（項目 $item_id を確かめる）"
-[ "$(op read "op://$vault_id/$item_id/password")" = "$KEYSTORE_PASSWORD" ] ||
-  die "1Password に置いたパスワードが一致しない（項目 $item_id を確かめる）"
+# 確かめられなければ、いま作った項目をアーカイブに移して止まる。やり直すときに、古い鍵が残らない。
+verify() {
+  op read --out-file "$work/readback.p12" "op://$vault_id/$item_id/$attachment" >/dev/null &&
+    cmp -s "$keystore" "$work/readback.p12" &&
+    [ "$(op read "op://$vault_id/$item_id/password")" = "$KEYSTORE_PASSWORD" ]
+}
+if ! verify; then
+  op item delete "$item_id" --vault "$vault_id" --archive || true
+  die "1Password に置いた鍵とパスワードを確かめられなかった。項目はアーカイブに移した"
+fi
 
 base64 -w0 "$keystore" | gh secret set RELEASE_KEYSTORE_BASE64 --repo "$repo" --env "$environment"
 printf '%s' "$KEYSTORE_PASSWORD" | gh secret set RELEASE_KEYSTORE_PASSWORD --repo "$repo" --env "$environment"
