@@ -142,6 +142,10 @@
     <string name="back_add_short">裏を追加</string>
     <string name="back_add_action_again">裏を撮って解析し直す</string>
     <string name="back_analyze_again">表と裏で解析し直す</string>
+    <string name="reanalysis_failed_notice">解析し直しが完了していません。下の名刺は、前の結果のままです。</string>
+    <string name="reanalysis_retry">解析し直す</string>
+    <string name="review_previous_result_hint">解析し直す前の読み取り結果が残っています。足した裏の内容は含みません。</string>
+    <string name="review_previous_result_action">前の読み取り結果を確認する</string>
     <string name="back_add_not_writable">フォルダに書き込めないため、裏を保存できません。ホームでフォルダを選び直し、書き込みを許可してください。</string>
     <string name="back_add_original_missing">フォルダに元の写真が無いため、裏を追加できません。</string>
     <string name="back_add_failed">裏を保存できませんでした。もう一度お試しください。</string>

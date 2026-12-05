@@ -228,15 +228,24 @@ private fun Loaded(
       )
     }
     // 片面の名刺画像には、裏を後から足せる（ADR 0016）。
-    if (state.hasUnanalyzedBack) {
-      // 裏は足してあるが、まだ表と裏で解析していない。撮り直さずに解析し直せる。
+    if (state.hasUnanalyzedBack || state.reanalysisFailed) {
+      // 裏は足してあるが、まだ表と裏で解析していない。または、解析し直しが失敗したまま残っている。
+      // どちらも、撮り直さずに解析し直せる。
+      if (state.reanalysisFailed) {
+        Text(
+          stringResource(R.string.reanalysis_failed_notice),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag(ImageDetailTestTags.REANALYSIS_FAILED),
+        )
+      }
       if (onAnalyzeAgain != null) {
         OutlinedButton(
           onClick = onAnalyzeAgain,
           enabled = !state.isBusy,
           modifier = Modifier.fillMaxWidth().testTag(ImageDetailTestTags.ANALYZE_AGAIN),
         ) {
-          Text(stringResource(R.string.back_analyze_again))
+          val hasBack = state.hasUnanalyzedBack || state.backFile != null
+          Text(stringResource(if (hasBack) R.string.back_analyze_again else R.string.reanalysis_retry))
         }
       }
     } else if (onAddBack != null && state.backFile == null) {
@@ -415,6 +424,7 @@ object ImageDetailTestTags {
   const val BACK_IMAGE = "detail_back_image"
   const val ADD_BACK = "detail_add_back"
   const val ANALYZE_AGAIN = "detail_analyze_again"
+  const val REANALYSIS_FAILED = "detail_reanalysis_failed"
   const val FULL_SCREEN = "detail_full_screen"
   const val CARD_COUNT = "detail_card_count"
   const val MISSING = "detail_missing"

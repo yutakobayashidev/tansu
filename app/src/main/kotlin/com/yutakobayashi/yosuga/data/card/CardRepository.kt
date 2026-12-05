@@ -120,12 +120,17 @@ class CardRepository(
    */
   suspend fun progress(sourceImages: Collection<ContentHash>): Map<ContentHash, ImageProgress> =
     withContext(ioDispatcher) {
-      val stored = sourceImages
-        .map { it.value }
-        .distinct()
-        .chunked(QUERY_CHUNK)
+      val chunks = sourceImages.map { it.value }.distinct().chunked(QUERY_CHUNK)
+      val saved = chunks.flatMapTo(HashSet()) { dao.sourceImagesWithCards(it) }
+      val stored = chunks
         .flatMap { dao.analyses(it) }
-        .associate { it.sourceImage to it.status.toProgress() }
+        .associate { analysis ->
+          val progress = analysis.status.toProgress()
+          // 保存済みの名刺がある画像は、解析し直しの途中や失敗でも `完了` として見せる（ADR 0016）。
+          // 名刺は、新しい結果を確認して保存するまで残っている。
+          analysis.sourceImage to
+            if (progress == ImageProgress.Unprocessed && analysis.sourceImage in saved) ImageProgress.Completed else progress
+        }
       sourceImages.associateWith { stored[it.value] ?: ImageProgress.Unprocessed }
     }
 
@@ -151,11 +156,10 @@ class CardRepository(
    * 確認待ちだった候補は捨てる。保存済みの名刺は、解析し直した結果を確定するまで残す。
    */
   suspend fun startAnalysis(sourceImage: ContentHash, again: Boolean = false): Unit = write {
-    database.withTransaction {
-      val from = if (again) listOf(NOT_ANALYZED, FAILED, AWAITING_REVIEW, COMPLETED) else listOf(NOT_ANALYZED, FAILED)
-      transition(sourceImage, from = from, to = ANALYZING)
-      if (again) dao.deleteCandidates(sourceImage.value)
-    }
+    val from = if (again) listOf(NOT_ANALYZED, FAILED, AWAITING_REVIEW, COMPLETED) else listOf(NOT_ANALYZED, FAILED)
+    // 確認待ちだった候補は、ここでは消さない。新しい読み取り結果を記録するときに置き換える。
+    // 解析し直しが失敗しても、前の読み取り結果に戻れる（[restorePreviousResult]）。
+    transition(sourceImage, from = from, to = ANALYZING)
   }
 
   /**
@@ -179,14 +183,41 @@ class CardRepository(
         if (dao.cardCount(sourceImage.value) == 0) dao.setCandidateCount(sourceImage.value, candidates.size)
         // この読み取り結果の由来（ADR 0017）。確定した名刺には、確定のときに写す。
         dao.setProvenance(sourceImage.value, provenance?.model, provenance?.promptVersion, provenance?.analyzedAtMillis)
+        // 解析し直したときは、前の読み取り結果の候補が残っている。新しい結果で置き換える。
+        dao.deleteCandidates(sourceImage.value)
         dao.insertCandidates(candidates.mapIndexed { index, candidate -> candidate.toEntity(index) })
       }
     }
 
-  /** `解析中` の解析を `失敗` にする。 */
+  /** `解析中` の解析を `失敗` にする。解析し直しの前に確認待ちだった候補は残す。 */
   suspend fun recordFailure(sourceImage: ContentHash): Unit = write {
     transition(sourceImage, from = listOf(ANALYZING), to = FAILED)
   }
+
+  /**
+   * `失敗` の解析に、解析し直す前の読み取り結果（候補）が残っているか。
+   *
+   * 確認待ちの名刺に裏を足して解析し直し、それが失敗したときに残る（ADR 0016）。
+   */
+  suspend fun hasPreviousResult(sourceImage: ContentHash): Boolean = withContext(ioDispatcher) {
+    database.withTransaction { hasPreviousResultInTransaction(sourceImage) }
+  }
+
+  /**
+   * `失敗` の解析を、残っている前の読み取り結果の `確認待ち` に戻す。戻せたら `true`。
+   *
+   * 前の読み取り結果は、足した裏を含まない。利用者が選んだときだけ呼ぶ。
+   */
+  suspend fun restorePreviousResult(sourceImage: ContentHash): Boolean = write {
+    database.withTransaction {
+      if (!hasPreviousResultInTransaction(sourceImage)) return@withTransaction false
+      transition(sourceImage, from = listOf(FAILED), to = AWAITING_REVIEW)
+      true
+    }
+  }
+
+  private suspend fun hasPreviousResultInTransaction(sourceImage: ContentHash): Boolean =
+    dao.analysis(sourceImage.value)?.status == FAILED && dao.candidateCount(sourceImage.value) > 0
 
   /**
    * `確認待ち` の解析のレビューを終え、確定した [cards] を保存して `完了` にする。

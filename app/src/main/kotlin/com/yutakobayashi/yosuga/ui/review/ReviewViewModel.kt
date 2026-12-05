@@ -48,8 +48,10 @@ sealed interface ReviewUiState {
    *
    * @property failure 直前の解析が失敗した理由。保存済みの `失敗` を読んだときは理由が分からないので
    *   [AnalysisFailure] を持たない [Failure.Unknown] になる。
+   * @property hasPreviousResult 解析し直す前の読み取り結果が残っているか（ADR 0016）。裏を足した解析が
+   *   失敗したときに残る。残っていれば、その結果の確認に戻れる。
    */
-  data class NotAnalyzed(val failure: Failure? = null) : ReviewUiState
+  data class NotAnalyzed(val failure: Failure? = null, val hasPreviousResult: Boolean = false) : ReviewUiState
 
   data object Analyzing : ReviewUiState
 
@@ -222,12 +224,21 @@ class ReviewViewModel(
           QueuedAnalysisFailure.NotConfigured -> ReviewUiState.NotAnalyzed(Failure.NotConfigured)
           QueuedAnalysisFailure.Unexpected -> ReviewUiState.NotAnalyzed(Failure.Unknown)
           is QueuedAnalysisFailure.Analysis -> ReviewUiState.NotAnalyzed(Failure.Analysis(failure.reason))
-          null -> analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
+          null ->
+            if (analysis?.status == AnalysisStatus.Failed && cards.cards(hash).isNotEmpty()) {
+              // 保存済みの名刺を解析し直して失敗した（ADR 0016）。名刺は残っているので、画像詳細で扱う。
+              // 失敗の理由が分かっている間は、上の分岐で理由とやり直しを出す。
+              ReviewUiState.AlreadyCompleted(hash)
+            } else {
+              analysis?.toUiState() ?: ReviewUiState.NotAnalyzed()
+            }
         }.let { state ->
           // 解析し直した結果なら、保存で置き換わる名刺の件数を添える。
           if (state is ReviewUiState.AlreadyCompleted && cards.cards(hash).isEmpty()) {
             // ほかの名刺にまとめた名刺画像（ADR 0019）は名刺を持たない。まとめ先の画像詳細を開く。
             ReviewUiState.AlreadyCompleted(cards.mergedInto(hash) ?: hash)
+          } else if (state is ReviewUiState.NotAnalyzed && analysis != null) {
+            state.copy(hasPreviousResult = cards.hasPreviousResult(hash))
           } else if (state is ReviewUiState.Reviewing) {
             state.copy(
               replaces = cards.cards(hash).size,
@@ -260,6 +271,21 @@ class ReviewViewModel(
             return@launch
           }
       showResult(hash, justAnalyzed = true)
+    }
+  }
+
+  /**
+   * 解析し直しが失敗したあと、残っている前の読み取り結果の確認に戻る（ADR 0016）。
+   *
+   * 前の読み取り結果は、足した裏を含まない。残っていなければ何もしない。
+   */
+  fun restorePreviousResult() {
+    val current = _state.value as? ReviewUiState.NotAnalyzed ?: return
+    val hash = sourceImage ?: return
+    if (!current.hasPreviousResult) return
+    viewModelScope.launch {
+      cards.restorePreviousResult(hash)
+      showResult(hash, justAnalyzed = false)
     }
   }
 

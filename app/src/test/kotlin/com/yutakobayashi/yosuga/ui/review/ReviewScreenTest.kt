@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.yutakobayashi.yosuga.R
@@ -308,6 +309,22 @@ class ReviewScreenTest {
 
     composeTestRule.onNodeWithTag(ReviewTestTags.ANALYZE_BUTTON).assertIsEnabled().performClick()
     assertEquals(1, analyzeClicks)
+  }
+
+  @Test
+  fun failedReanalysisOffersThePreviousResultWhenOneIsKept() {
+    // ADR 0016: 裏を足した解析が失敗しても、表だけで読んだ前の結果の確認に戻れる。
+    show(ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.Network), hasPreviousResult = true))
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.PREVIOUS_RESULT).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.review_previous_result_hint)).assertIsDisplayed()
+  }
+
+  @Test
+  fun failureWithoutAPreviousResultDoesNotOfferOne() {
+    show(ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.Network)))
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.PREVIOUS_RESULT).assertDoesNotExist()
   }
 
   @Test
