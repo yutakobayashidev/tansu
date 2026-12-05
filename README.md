@@ -1,158 +1,106 @@
-# yosuga
+<h1 align="center">yosuga</h1>
 
-A minimal Android app that turns business-card photos in a folder into vCard/CSV, using ChatGPT plan sign-in or an OpenAI-compatible API.
+<p align="center">
+  Turn business-card photos into contacts, on your phone, with the AI you already pay for.
+</p>
 
-Pick a folder of card photos, analyze one image, review the candidates, and
-save them as cards. Saved cards export as vCard 4.0 or CSV through the share
-sheet. On devices with Google Play services, **撮影** on the home screen scans
-a card (front, and optionally back) with the ML Kit document scanner and saves
-it to the folder, which needs write access to the folder
-([ADR 0014](docs/adr/0014-capture-with-document-scanner-and-two-sided-cards.md)).
-When analysis is set up, each captured card is analyzed in the background while
-the scanner reopens for the next card; review the results later from the folder
-([ADR 0015](docs/adr/0015-continuous-capture-with-background-analysis.md)).
-Saved cards can also be written to the phone's contacts, into an address book
-that [DAVx⁵](https://www.davx5.com/) syncs to a CardDAV server; choose the
-address book in settings
-([ADR 0018](docs/adr/0018-sync-cards-to-contacts-for-carddav.md)).
-Analysis uses one of two auth methods:
+<p align="center">
+  <a href="https://github.com/yutakobayashidev/yosuga/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/yutakobayashidev/yosuga"></a>
+  <a href="https://github.com/yutakobayashidev/yosuga/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/yutakobayashidev/yosuga/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/yutakobayashidev/yosuga"></a>
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
+</p>
 
-- **API key (BYO)**: any OpenAI-compatible API, via Chat Completions. Always
-  available.
-- **Sign in with ChatGPT (SIWC)**: the user's ChatGPT plan, via the Responses
-  API. Behind a build-time flag that is on by default.
+<p align="center">
+  <img alt="The folder of card photos, the review screen with the fields read from a card, and a saved card" src="docs/images/screenshots.png" width="820">
+</p>
 
-Domain terms are in [GLOSSARY.md](GLOSSARY.md) and decisions in
-[docs/adr](docs/adr).
+yosuga is a small Android app for people who collect business cards and want
+them in their contacts. Scan a card or point the app at a folder of photos; it
+reads each card with a language model, shows you what it read, and saves what
+you confirm. The cards in the screenshots are fictional.
 
-## Requirements
+The name is the Japanese word *yosuga* (縁): something to hold on to, a way
+back to a person.
 
-- Linux x86_64 with Nix (flakes enabled)
-- Optional: `/dev/kvm` for the emulator
+## Features
 
-The Android SDK, JDK 21, Gradle-facing tools, ADB, and Maestro come from the
-Nix dev shell. Do not install SDK components with `sdkmanager`; change
-`flake.nix` and re-enter the shell instead.
+- **Scan or import.** Capture a card, front and back, with the built-in
+  document scanner, or pick a folder of photos you already have.
+- **Review before saving.** Nothing is saved until you confirm it. See what
+  was read next to the photo, drop a wrong candidate, or keep several people
+  from one photo.
+- **Bring your own AI.** Use any OpenAI-compatible API with your own key, or
+  sign in with ChatGPT and use your existing plan. One request per card, with
+  no automatic retries.
+- **Made for Japanese cards.** Names printed in both kanji and Latin letters,
+  departments and titles, mobile and fax numbers, and QR codes read on the
+  device.
+- **Finds the same person twice.** When a new card looks like someone you
+  already saved, even with an old character form in the name (髙 for 高),
+  yosuga asks whether to merge and keeps both photos.
+- **Your contacts, your server.** Write cards into an address book that
+  [DAVx⁵](https://www.davx5.com/) syncs to your CardDAV server, or export
+  vCard 4.0 and CSV.
+- **No yosuga server.** Photos and cards stay on the phone. The card image goes
+  to the model provider you chose, and nothing else leaves unless you export
+  or sync it.
 
-## Getting started
+## Install
 
-```bash
-nix develop
-android-dev doctor
-printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
-android-dev gradle assembleDebug testDebugUnitTest lintDebug
-```
+yosuga is distributed as a signed APK on GitHub Releases. It is not on Google
+Play or F-Droid.
 
-`local.properties` is ignored by Git.
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.yutakobayashi.yosuga%22%2C%22url%22%3A%22https%3A//github.com/yutakobayashidev/yosuga%22%2C%22author%22%3A%22yutakobayashidev%22%2C%22name%22%3A%22yosuga%22%7D"><img alt="Get it on Obtainium" src="docs/images/badge_obtainium.png" height="48"></a>
 
-The pinned SDK is API 36 with Build Tools 36.0.0. The app uses
-`compileSdk = 36`, `minSdk = 26`, and `jvmToolchain(21)`.
+- **With [Obtainium](https://github.com/ImranR98/Obtainium)** (recommended):
+  tap the badge on your phone, or add
+  `https://github.com/yutakobayashidev/yosuga` in Obtainium. It installs the
+  latest release and keeps it updated.
+- **By hand**: download `yosuga-<version>.apk` from the
+  [latest release](https://github.com/yutakobayashidev/yosuga/releases/latest)
+  and open it.
 
-## Sign in with ChatGPT
+Requires Android 8.0 or later. Capturing with the scanner needs Google Play
+services; importing from a folder works without them.
 
-SIWC lives in the `siwc/` module, and `app` depends on it only when the Gradle
-property `yosuga.siwc` is `true`
-([ADR 0006](docs/adr/0006-siwc-feature-flag-via-gradle-property.md)). It is on
-by default ([ADR 0009](docs/adr/0009-enable-siwc-by-default.md)). A build with
-`-Pyosuga.siwc=false` contains no SIWC code, screens or strings, for example to
-ship BYO only if the SIWC terms change. CI builds both ways:
-
-```bash
-android-dev gradle -Pyosuga.siwc=false assembleDebug testDebugUnitTest lintDebug
-```
-
-With the flag on, the settings screen lets the user choose the auth method,
-and analysis uses only the chosen one. The SIWC settings UI and its strings
-live in `app/src/siwcEnabled/`.
-
-## Releasing
-
-Releases are signed APKs on GitHub Releases, updated on the device with
-[Obtainium](https://github.com/ImranR98/Obtainium)
-([ADR 0020](docs/adr/0020-distribute-signed-apk-on-github-releases.md)).
-
-Versions before 1.0.0 are development versions. A patch release (`0.1.z`)
-keeps saved cards. A minor release (`0.y.0`) may change the database, and then
-updating to it erases saved cards and analyses; the release notes say so. The
-photos in the folder stay, so cards can be analyzed again, and cards synced to
-contacts stay in contacts.
-
-To check that an APK is ours:
+### Verify a download
 
 - Package name: `com.yutakobayashi.yosuga`
 - SHA-256 of the signing certificate:
   `1C:9A:48:C6:8B:46:28:E4:97:EA:7E:18:22:0C:2F:90:11:27:4C:FC:C1:BB:B5:58:BF:4E:58:64:75:35:24:C5`
-- Provenance: `gh attestation verify yosuga-<version>.apk --repo yutakobayashidev/yosuga`
+- Build provenance:
+  `gh attestation verify yosuga-<version>.apk --repo yutakobayashidev/yosuga`
 
-To cut a release:
+Obtainium shows the certificate hash on the app's page.
 
-1. Raise `yosuga.version` in `gradle.properties` and merge the pull request.
-2. Tag that commit on `main` with `v` + the version and push the tag:
-   `git tag v0.1.0 && git push origin v0.1.0`.
-3. Approve the `sign` job of the Release workflow run.
+## Getting started
 
-The workflow builds without the key, signs with `scripts/sign-apk` in the
-`release` environment, attests the APK and publishes `yosuga-<version>.apk`.
-A tag cannot be moved or deleted, so a failed release needs a new version.
+1. Open **設定** and choose how to analyze cards: enter the base URL, model
+   and API key of an OpenAI-compatible API, or sign in with ChatGPT.
+2. On the home screen, tap **撮影** to scan a card, or **フォルダを選ぶ** to
+   pick a folder of photos.
+3. Open a photo and tap **解析**. Check the fields, then tap **保存**.
+4. Optional: in **設定**, choose an address book to sync saved cards to your
+   contacts, or use **書き出し** for vCard and CSV.
 
-The `release` environment holds the key:
+The app's interface is in Japanese.
 
-| Name | Kind | Value |
-| --- | --- | --- |
-| `RELEASE_KEYSTORE_BASE64` | secret | The PKCS #12 keystore, base64-encoded |
-| `RELEASE_KEYSTORE_PASSWORD` | secret | The keystore password |
-| `RELEASE_KEY_ALIAS` | variable | The key's alias |
-| `RELEASE_CERT_SHA256` | variable | SHA-256 of the signing certificate; the workflow fails if the APK is signed by another |
+## Status
 
-Create the key once with `scripts/setup-release-key`. It needs the 1Password
-CLI (`op`) and `gh`, both signed in. It generates an RSA 4096 key valid for
-10,000 days, stores the keystore and its password in 1Password, reads them
-back to check, and only then registers the four values above. It prints the
-certificate's SHA-256 and never the key or the password, and it refuses to run
-when a key is already registered. Losing the 1Password item means no further
-updates to installed copies.
+yosuga is in early development. Versions before 1.0.0 may erase saved cards
+when the minor version changes (`0.1.x` to `0.2.0`); the release notes say so.
+Photos in your folder are never deleted by an update, so cards can be analyzed
+again, and cards synced to contacts stay in your contacts.
 
-The certificate's name is public and cannot change; set `DNAME` to override the
-default (`CN=Yuta Kobayashi, C=JP`).
+## Documentation
 
-To sign a local build with the same checks:
-
-```bash
-android-dev gradle assembleRelease
-KEYSTORE=... KEYSTORE_PASSWORD=... KEY_ALIAS=yosuga CERT_SHA256=... \
-  scripts/sign-apk app/build/outputs/apk/release/app-release-unsigned.apk yosuga.apk
-```
-
-## Testing
-
-Unit tests, Maestro flows on the emulator, and device checks (including SIWC
-sign-in and adb over Tailscale) are in [docs/testing.md](docs/testing.md).
-
-## Layout
-
-```
-app/                  Android application module
-  src/main/           production sources and resources
-  src/test/           JVM unit tests
-  src/androidTest/    instrumented tests
-  src/siwcEnabled/    SIWC wiring and settings UI, only with -Pyosuga.siwc=true
-  src/siwcDisabled/   wiring compiled otherwise
-analysis-core/        analysis client interface, shared prompt and schema (ADR 0007)
-siwc/                 Sign in with ChatGPT module (ADR 0006)
-docs/architecture.md  modules, data flow and stored data, with diagrams
-docs/adr/             architecture decision records
-docs/experiments/     SIWC reachability experiments
-docs/testing.md       how to run tests and device checks
-.maestro/             Maestro UI flows
-flake.nix             development shells and pinned Android SDK
-GLOSSARY.md           domain terms used by the app and docs
-```
-
-## Agent skills
-
-Entering the dev shell deploys the Android skills into `.agents/`, `.codex/`,
-`.claude/`, and `.opencode/`. These directories are generated and ignored by
-Git; keep repository-owned skills elsewhere.
+- [Architecture](docs/architecture.md): modules, data flow and stored data
+- [Development](docs/development.md): building from source
+- [Testing](docs/testing.md): unit tests, emulator flows and device checks
+- [Releasing](docs/releasing.md): how releases are built, signed and published
+- [Decision records](docs/adr): why things are the way they are (Japanese)
+- [Glossary](GLOSSARY.md): the terms used in the app and the docs (Japanese)
 
 ## License
 

@@ -360,4 +360,4 @@ How to run each kind of test is in [testing.md](testing.md).
 The Android SDK, JDK and tools come from the Nix dev shell (`flake.nix`).
 Releases are signed APKs on GitHub Releases, built by
 `.github/workflows/release.yml` from a `v*` tag; the app version is the single
-property `yosuga.version` (ADR 0020, and "Releasing" in the README).
+property `yosuga.version` (ADR 0020 and [releasing.md](releasing.md)).

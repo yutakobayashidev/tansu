@@ -1,6 +1,6 @@
 # Android development and analysis
 
-Enter the appropriate `nix develop` shell before running tools. Read README.md
+Enter the appropriate `nix develop` shell before running tools. Read docs/development.md
 for first-time setup and docs/testing.md for tests, emulator selection and device
 checks. The flake defaults to `emulator = false`; enable it only for Maestro runs
 as described in docs/testing.md.
@@ -30,7 +30,7 @@ Do not add `AutoMigration`s.
 
 The app version lives only in `yosuga.version` in `gradle.properties`; a release is the
 tag `v` + that value. Patch = fixes that keep saved cards, minor = features (and,
-before 1.0.0, database changes). Read "Releasing" in README.md before changing
+before 1.0.0, database changes). Read docs/releasing.md before changing
 `.github/workflows/release.yml` or `scripts/sign-apk`.
 
 ## Analysis

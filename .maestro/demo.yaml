@@ -1,0 +1,54 @@
+# yamllint disable rule:document-start
+# README の画面写真を撮る。架空の名刺 3 枚で、解析 → 確認 → 保存の流れを通す。
+#
+# debug ビルドで、.maestro/setup-demo.sh を実行してから流す。画像は実行した場所に保存される。
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/demo.yaml
+# 解析は debug ビルド専用の deep link で偽のクライアントに差し替え、HTTP を送らない。
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- tapOn: フォルダを選ぶ
+- tapOn: Pictures
+- tapOn: yosuga-demo
+- tapOn: USE THIS FOLDER
+- tapOn: ALLOW
+- extendedWaitUntil:
+    visible: "card-c.jpg、未処理"
+    timeout: 10000
+# 1 枚目を解析し、確認の画面を撮ってから保存する。
+- openLink: yosuga-debug://fake-analysis?fixture=demo-ja
+- extendedWaitUntil:
+    visible: "card-a.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-a.jpg、未処理"
+- tapOn: 解析
+- extendedWaitUntil:
+    visible: "保存（1 件）"
+    timeout: 10000
+- takeScreenshot: review
+- tapOn: "保存（1 件）"
+- extendedWaitUntil:
+    visible: "card-a.jpg、完了"
+    timeout: 10000
+# 2 枚目は解析だけして、確認待ちのまま戻る。
+- openLink: yosuga-debug://fake-analysis?fixture=demo-en
+- extendedWaitUntil:
+    visible: "card-b.jpg、未処理"
+    timeout: 10000
+- tapOn: "card-b.jpg、未処理"
+- tapOn: 解析
+- extendedWaitUntil:
+    visible: "保存（1 件）"
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    visible: "card-b.jpg、確認待ち"
+    timeout: 10000
+- takeScreenshot: home
+# 保存した名刺の画像詳細。
+- tapOn: "card-a.jpg、完了"
+- extendedWaitUntil:
+    visible: "この画像から保存した名刺（1 件）"
+    timeout: 10000
+- takeScreenshot: detail
