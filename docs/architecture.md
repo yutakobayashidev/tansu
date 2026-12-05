@@ -227,16 +227,23 @@ What keeps an analysis from getting stuck in `Analyzing`:
 
 What a second analysis does to the first one's results. "Analyze again" runs
 when a back is added to a card or when the user asks for it from the image
-detail (ADR 0016):
+detail (ADR 0016). In both cases the earlier result stays until a new one
+replaces it:
 
-- **From `AwaitingReview`.** The unreviewed candidates are deleted when the
-  new run starts, not when it succeeds. If the new run fails, they are gone
-  and the image is `Failed`; the user runs it again.
+- **From `AwaitingReview`.** The unreviewed candidates are kept while the new
+  run is in flight and are replaced only when it records a result. If the new
+  run fails, the image is `Failed` and the review screen offers two ways on:
+  run it again, or go back to the earlier candidates, which do not include the
+  added back (`CardRepository.restorePreviousResult`).
 - **From `Completed`.** Saved cards are not touched by the run. They are
   replaced only when the user completes the review of the new result, and a
   card that matches an old one keeps its `UID`, its first-saved time and its
-  merged photos (ADR 0017, 0019). If the new run fails, the saved cards stay,
-  but the image is `Failed`, which the folder list shows as unprocessed.
+  merged photos (ADR 0017, 0019). If the new run fails, the saved cards stay
+  and the folder list keeps showing the image as completed; the image detail
+  says the re-analysis did not finish and offers to run it again.
+
+Candidates can therefore exist under a `Failed` analysis. They are not shown
+until the user restores them.
 
 ### What does not survive a process restart
 
