@@ -30,12 +30,12 @@ plugins {
   id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-rootProject.name = "tansu"
+rootProject.name = "yosuga"
 
 include(":app")
 
 // 解析クライアントの型・スキーマ・指示文。`app` と `siwc` の両方が使う（ADR 0007）。
 include(":analysis-core")
 
-// ADR 0006: `app` は `tansu.siwc=true` のときだけ依存に含める。
+// ADR 0006: `app` は `yosuga.siwc=true` のときだけ依存に含める。
 include(":siwc")

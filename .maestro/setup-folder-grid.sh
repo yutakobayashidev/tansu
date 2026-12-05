@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # 戻すには: adb -s SERIAL shell wm size reset && adb -s SERIAL shell wm density reset
 adb -s "$serial" shell wm size 1080x2340
 adb -s "$serial" shell wm density 440
-dir=/sdcard/Pictures/tansu-e2e
+dir=/sdcard/Pictures/yosuga-e2e
 adb -s "$serial" shell rm -rf "$dir"
 adb -s "$serial" shell mkdir -p "$dir"
 adb -s "$serial" push "$here"/fixtures/folder-grid/*.jpg "$dir"/ >/dev/null

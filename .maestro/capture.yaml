@@ -4,7 +4,7 @@
 # フォルダが未選択なら、撮影の前にフォルダを選ばせ、選び終えたらスキャナを開く。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/capture.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/capture.yaml
 # フォルダ選択は DocumentsUI（英語ロケール）を操作する。スキャナの撮影画面そのものは実機で確かめる（#88）。
 appId: ${APP_ID}
 ---
@@ -15,7 +15,7 @@ appId: ${APP_ID}
     timeout: 10000
 - tapOn: 撮影
 - tapOn: Pictures
-- tapOn: tansu-e2e
+- tapOn: yosuga-e2e
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 # スキャナ（Google Play 開発者サービスの画面）が開き、アプリのホーム画面は隠れる。
@@ -36,7 +36,7 @@ appId: ${APP_ID}
       - back
 # 何も撮らずに戻れば何も保存せず、選んだフォルダの一覧に戻る。
 - extendedWaitUntil:
-    visible: tansu-e2e
+    visible: yosuga-e2e
     timeout: 10000
 - assertVisible: "card-a.jpg.*"
 # 書き込みも許可したフォルダを選んだので、2 回目はフォルダ選択を挟まずにスキャナを開く。

@@ -7,14 +7,14 @@
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
 
     <application
-        android:name=".TansuApplication"
+        android:name=".YosugaApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:windowSoftInputMode="adjustResize"
-        android:theme="@style/Theme.Tansu">
+        android:theme="@style/Theme.Yosuga">
         <activity
             android:name=".MainActivity"
             android:exported="true">

@@ -47,7 +47,7 @@ jobs:
           code=$(nix develop --command apkanalyzer manifest version-code "$apk")
           echo "versionName=$name versionCode=$code tag=$TAG"
           if [ "v$name" != "$TAG" ]; then
-            echo "::error::The tag is $TAG but tansu.version in gradle.properties is $name"
+            echo "::error::The tag is $TAG but yosuga.version in gradle.properties is $name"
             exit 1
           fi
           echo "version=$name" >>"$GITHUB_OUTPUT"
@@ -94,7 +94,7 @@ jobs:
           base64 --decode <<<"$KEYSTORE_BASE64" >"$keystore"
           mkdir signed
           KEYSTORE="$keystore" nix develop --command scripts/sign-apk \
-            unsigned/app-release-unsigned.apk "signed/tansu-$VERSION.apk"
+            unsigned/app-release-unsigned.apk "signed/yosuga-$VERSION.apk"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: signed-apk

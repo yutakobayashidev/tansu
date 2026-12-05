@@ -2,7 +2,7 @@
 # ADR 0014: 両面の名刺。一覧では表に「両面」の印を付けて裏を出さず、画像詳細で表と裏の両方を見られる。
 #
 # debug ビルドで、.maestro/setup-two-sided.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/two-sided.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/two-sided.yaml
 # 開発用 AVD ではドキュメントスキャナを使えないので、撮影して保存した後の状態（表と裏の組の記録）を
 # debug ビルド専用の deep link で作る。AI の読み取りも偽のクライアントに差し替え、HTTP を送らない。
 appId: ${APP_ID}
@@ -11,7 +11,7 @@ appId: ${APP_ID}
     clearState: true
 - tapOn: フォルダを選ぶ
 - tapOn: Pictures
-- tapOn: tansu-two-sided
+- tapOn: yosuga-two-sided
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 # 組を記録する前は、表と裏が別々の画像として並ぶ。
@@ -19,8 +19,8 @@ appId: ${APP_ID}
     visible: "back.jpg、未処理"
     timeout: 10000
 - takeScreenshot: two-sided-1-before-pair
-- openLink: tansu-debug://seed?name=front.jpg&back=back.jpg
-- openLink: tansu-debug://fake-analysis?fixture=alternate-script
+- openLink: yosuga-debug://seed?name=front.jpg&back=back.jpg
+- openLink: yosuga-debug://fake-analysis?fixture=alternate-script
 # 組を記録すると、表に「両面」の印が付き、裏は一覧から消える。
 - extendedWaitUntil:
     visible: "front.jpg、未処理、両面"

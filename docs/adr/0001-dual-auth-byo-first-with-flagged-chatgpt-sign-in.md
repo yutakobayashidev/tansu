@@ -13,7 +13,7 @@
 
 ## Context
 
-tansu は名刺画像の解析に言語モデルを使う。接続先は二種類ありうる。
+yosuga は名刺画像の解析に言語モデルを使う。接続先は二種類ありうる。
 
 1. ChatGPT のプラン契約に紐づく認証（SIWC）
 2. 利用者が用意した API キーと、任意の OpenAI 互換 API の base URL（BYO）

@@ -2,23 +2,23 @@
 # ADR 0016: 「写真ごと削除」で、フォルダの画像と、その画像から保存した名刺をまとめて消す。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/delete-image.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/delete-image.yaml
 # 流したあと、フォルダから card-a.jpg と card-b.jpg が消えていることを確かめる。
-#   adb -s emulator-5554 shell ls /sdcard/Pictures/tansu-e2e
+#   adb -s emulator-5554 shell ls /sdcard/Pictures/yosuga-e2e
 appId: ${APP_ID}
 ---
 - launchApp:
     clearState: true
 - tapOn: フォルダを選ぶ
 - tapOn: Pictures
-- tapOn: tansu-e2e
+- tapOn: yosuga-e2e
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 - extendedWaitUntil:
     visible: "card-a.jpg、未処理"
     timeout: 10000
 # card-b に名刺を 1 件保存する（debug ビルド専用の deep link）。
-- openLink: tansu-debug://seed?name=card-b.jpg&state=completed
+- openLink: yosuga-debug://seed?name=card-b.jpg&state=completed
 - extendedWaitUntil:
     visible: "card-b.jpg、完了"
     timeout: 10000

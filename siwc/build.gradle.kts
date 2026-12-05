@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-  namespace = "dev.yutakobayashi.tansu.siwc"
+  namespace = "com.yutakobayashi.yosuga.siwc"
   compileSdk = 36
   defaultConfig {
     minSdk = 26

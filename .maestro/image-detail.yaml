@@ -2,7 +2,7 @@
 # 画像詳細（#13）。保存済みの名刺の一覧・画像の全画面表示・共有と、削除の AC26 を確かめる。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/image-detail.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/image-detail.yaml
 # 続けて原本を消し、image-detail-original-removed.yaml で AC21 を確かめる。
 appId: ${APP_ID}
 ---
@@ -10,16 +10,16 @@ appId: ${APP_ID}
     clearState: true
 - tapOn: フォルダを選ぶ
 - tapOn: Pictures
-- tapOn: tansu-e2e
+- tapOn: yosuga-e2e
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 - extendedWaitUntil:
     visible: "card-c.jpg、未処理"
     timeout: 10000
 # card-b に名刺を 1 件保存する（debug ビルド専用の deep link）。
-- openLink: tansu-debug://seed?name=card-b.jpg&state=completed
+- openLink: yosuga-debug://seed?name=card-b.jpg&state=completed
 # card-c は 3 人が写る画像として、偽の解析クライアントで解析して 3 件保存する。
-- openLink: tansu-debug://fake-analysis?fixture=three-people
+- openLink: yosuga-debug://fake-analysis?fixture=three-people
 - extendedWaitUntil:
     visible: "card-c.jpg、未処理"
     timeout: 10000

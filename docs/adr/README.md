@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-このディレクトリには、tansu の実装を長期的に拘束する技術判断を記録します。
+このディレクトリには、yosuga の実装を長期的に拘束する技術判断を記録します。
 
 ## 運用
 
@@ -23,7 +23,7 @@
 | [0006](0006-siwc-feature-flag-via-gradle-property.md) | Accepted（既定値は 0009 で変更） | SIWC の機能フラグは `buildConfig = false` のまま Gradle property で SIWC モジュールの組み込みを切り替える |
 | [0007](0007-auth-method-provides-analysis-client.md) | Accepted | 認証方式ごとに資格情報を束ねた解析クライアントを提供する。SIWC は Responses API、BYO は Chat Completions |
 | [0008](0008-keep-alternate-script-name-as-second-fn.md) | Accepted（CSV ヘッダは 0010 で置換） | 別の文字で併記された氏名を `fn_alt` として残し、vCard では同じ `ALTID` の 2 つ目の `FN`、CSV では `fn_alt` 列に出す |
-| [0009](0009-enable-siwc-by-default.md) | Accepted | SIWC を既定で有効にする（`tansu.siwc=true`）。フラグは残し、認証方式の既定は API キーのまま。ボタンはロゴなし |
+| [0009](0009-enable-siwc-by-default.md) | Accepted | SIWC を既定で有効にする（`yosuga.siwc=true`）。フラグは残し、認証方式の既定は API キーのまま。ボタンはロゴなし |
 | [0010](0010-split-phone-kinds-and-org-unit.md) | Accepted（CSV ヘッダは 0011 で置換） | 電話番号を携帯（`TEL;TYPE=cell`）・FAX（`TEL;TYPE=work,fax`）・その他に分け、部署を `ORG` の単位として持つ。CSV に `org_unit`・`tel_cell`・`fax` 列を加える |
 | [0011](0011-multiple-urls-and-social-profiles.md) | Accepted（CSV ヘッダは 0012 で置換） | URL を複数持ち、SNS を `social`（サービス名と印字どおりの値）として分ける。ハンドルの URL は書き出すときに規則で組み立て、`SOCIALPROFILE` と `URL` に出す |
 | [0012](0012-rfc3986-links-and-alternate-org-name.md) | Accepted | 印字された URL は書き出すときに RFC 3986 の URI にする（スキームの無い書き方は DNS 名として正しいときだけ `https://` を補う）。組織名の別表記を `org_alt` として残す |
@@ -34,4 +34,5 @@
 | [0017](0017-record-analysis-provenance-for-regeneration.md) | Accepted | 解析の由来（モデル名・指示文とスキーマの識別子・時刻）を解析と名刺に記録する。解析し直した名刺の `UID` は、氏名の一致に加え、対応が 1 通りに決まるときも引き継ぐ。一括で作り直す機能は作らない |
 | [0018](0018-sync-cards-to-contacts-for-carddav.md) | Accepted | 名刺を DAVx⁵ のアドレス帳のアカウントに連絡先として書き込み、CardDAV との同期は DAVx⁵ に任せる。一方向で、連絡先側の編集は上書きしない。前提は実験 0002 で確かめた |
 | [0019](0019-detect-and-merge-duplicate-cards.md) | Accepted | 同じ人の名刺を、メール・携帯番号・氏名（旧字体を寄せる）の一致で見つけ、利用者の判断でまとめる。先に保存した名刺の `UID` を残し、所属は選んだ側、連絡先は両方、名刺の画像は両方を残す。自動ではまとめない |
-| [0020](0020-distribute-signed-apk-on-github-releases.md) | Accepted | 署名した APK を GitHub Releases に置き、更新は Obtainium に任せる。`v*` のタグで CI がビルドし、承認の要る Environment の鍵で `apksigner` だけが署名する。版は `tansu.version` の 1 か所で決める |
+| [0020](0020-distribute-signed-apk-on-github-releases.md) | Accepted | 署名した APK を GitHub Releases に置き、更新は Obtainium に任せる。`v*` のタグで CI がビルドし、承認の要る Environment の鍵で `apksigner` だけが署名する。版は `yosuga.version` の 1 か所で決める |
+| [0021](0021-rename-to-yosuga.md) | Accepted | アプリの名前を yosuga に、パッケージ名を `com.yutakobayashi.yosuga` に、リポジトリを `yutakobayashidev/yosuga` にする。最初のリリースの前に、固定される識別子を揃える |
