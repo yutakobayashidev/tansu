@@ -197,9 +197,11 @@ Points that shape this flow:
 
 ### Analysis status
 
-Each source image has exactly one analysis, and it is always in one of five
-states. Zero candidates is a successful result ("no cards found"), not a
-failure.
+Each front or single-sided image has exactly one analysis, and it is always in
+one of five states. The back of a two-sided card has none: it is imported as a
+source image so its file is kept, but it is only ever sent together with its
+front, and the folder list hides it. Zero candidates is a successful result
+("no cards found"), not a failure.
 
 ```mermaid
 stateDiagram-v2
@@ -207,15 +209,44 @@ stateDiagram-v2
   NotAnalyzed --> Analyzing: run
   Analyzing --> AwaitingReview: cards read (0 or more)
   Analyzing --> Failed: failure category
+  Analyzing --> Failed: process ended (on next start)
   Failed --> Analyzing: run again
   AwaitingReview --> Completed: review completed
   AwaitingReview --> Analyzing: analyze again
   Completed --> Analyzing: analyze again
 ```
 
-`AnalysisRunner` writes the status under `NonCancellable`, so a cancelled
-coroutine or an unexpected exception cannot leave an analysis stuck in
-`Analyzing`.
+What keeps an analysis from getting stuck in `Analyzing`:
+
+- **Cancellation and exceptions.** `AnalysisRunner` writes the status under
+  `NonCancellable`, so a cancelled coroutine or an unexpected exception still
+  records `Failed`.
+- **Process death.** `NonCancellable` cannot help when Android kills the
+  process. Every time the database is opened, `FailInterruptedAnalyses` turns
+  any analysis left in `Analyzing` into `Failed`, so it can be run again.
+
+What a second analysis does to the first one's results. "Analyze again" runs
+when a back is added to a card or when the user asks for it from the image
+detail (ADR 0016):
+
+- **From `AwaitingReview`.** The unreviewed candidates are deleted when the
+  new run starts, not when it succeeds. If the new run fails, they are gone
+  and the image is `Failed`; the user runs it again.
+- **From `Completed`.** Saved cards are not touched by the run. They are
+  replaced only when the user completes the review of the new result, and a
+  card that matches an old one keeps its `UID`, its first-saved time and its
+  merged photos (ADR 0017, 0019). If the new run fails, the saved cards stay,
+  but the image is `Failed`, which the folder list shows as unprocessed.
+
+### What does not survive a process restart
+
+`AnalysisQueue` is an in-memory queue in an application-wide coroutine scope.
+There is no foreground service and no WorkManager job behind it (ADR 0015).
+If the process ends while images are waiting, the queue is lost: the image
+being analyzed becomes `Failed` on the next start, and the ones still waiting
+stay unprocessed. Nothing is deleted, because a captured photo is written to
+the folder before it is queued, but the user has to start those analyses
+again by hand.
 
 ## Stored data
 
@@ -225,7 +256,7 @@ migrations: a schema change raises the version and the database is recreated
 
 ```mermaid
 erDiagram
-  source_image ||--|| analysis : "has one"
+  source_image ||--o| analysis : "has one, unless it is a back"
   analysis ||--o{ candidate : "awaiting review"
   source_image ||--o{ card : "was read from"
   card ||--o{ card_merged_image : "also keeps"
@@ -261,6 +292,8 @@ erDiagram
   }
   folder_image_hash {
     string document_uri PK
+    long last_modified
+    long size
     string content_hash
   }
   contact_sync {
@@ -276,7 +309,8 @@ the rows they describe:
 - `two_sided_card` pairs a front with its back from the moment of capture,
   before either is imported.
 - `folder_image_hash` caches hashes of files in the folder so the list does not
-  re-read every image.
+  re-read every image. An entry is reused only while the file's last-modified
+  time and size are unchanged; otherwise the file is hashed again.
 - `kept_separate` remembers pairs the user said are different people.
 - `contact_sync` remembers what was written to contacts, so a contact can be
   removed after its card is deleted.
