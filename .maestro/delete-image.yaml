@@ -2,7 +2,7 @@
 # ADR 0016: 「写真ごと削除」で、フォルダの画像と、その画像から保存した名刺をまとめて消す。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/delete-image.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/delete-image.yaml
 # 流したあと、フォルダから card-a.jpg と card-b.jpg が消えていることを確かめる。
 #   adb -s emulator-5554 shell ls /sdcard/Pictures/tansu-e2e
 appId: ${APP_ID}

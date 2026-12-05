@@ -3,7 +3,7 @@
 #
 # image-detail.yaml の後に、フォルダから card-c.jpg を消してから流す。
 #   adb -s SERIAL shell rm /sdcard/Pictures/tansu-e2e/card-c.jpg
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/image-detail-original-removed.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/image-detail-original-removed.yaml
 appId: ${APP_ID}
 ---
 - launchApp

@@ -4,7 +4,7 @@
 # .maestro/setup-folder-grid.sh を実行してから流す。解析には card-c.jpg を使う。
 # 実機では、OpenAI 互換 API の接続先を -e で渡す。解析は実際に HTTP で送る。
 #   ANDROID_DEV_DEVICE=SERIAL android-dev test --test-output-dir captures/import-e2e \
-#     -e APP_ID=dev.yutakobayashi.tansu \
+#     -e APP_ID=com.yutakobayashi.tansu \
 #     -e BASE_URL=https://api.openai.com/v1 -e MODEL=MODEL_ID -e API_KEY="$OPENAI_API_KEY" \
 #     .maestro/import-e2e.yaml
 # BASE_URL を渡したときだけ、設定画面で 3 項目を入力して接続を確認する。

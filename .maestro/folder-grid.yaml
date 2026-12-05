@@ -2,7 +2,7 @@
 # AC1: フォルダ指定後、画像が更新日時降順で並び、保存済みにバッジが付く。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/folder-grid.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/folder-grid.yaml
 # 画像の更新日時は card-c > card-b > card-a。3 枚が 1 行に並ぶ画面幅を前提にする。フォルダ選択は DocumentsUI（英語ロケール）を操作する。
 appId: ${APP_ID}
 ---

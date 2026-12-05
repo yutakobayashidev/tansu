@@ -5,7 +5,7 @@
 # 自動では再試行せず、利用者が「もう一度解析」を押すまで送らない。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
 # 解析は debug ビルド専用の deep link で失敗を返す偽のクライアントに差し替え、HTTP を送らない。
 appId: ${APP_ID}
 ---

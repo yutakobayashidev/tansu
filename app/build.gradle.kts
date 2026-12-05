@@ -21,10 +21,10 @@ val appVersionCode =
   } ?: error("tansu.version must be x.y.z with minor and patch below 100, but was $appVersion")
 
 android {
-  namespace = "dev.yutakobayashi.tansu"
+  namespace = "com.yutakobayashi.tansu"
   compileSdk = 36
   defaultConfig {
-    applicationId = "dev.yutakobayashi.tansu"
+    applicationId = "com.yutakobayashi.tansu"
     minSdk = 26
     targetSdk = 36
     versionCode = appVersionCode

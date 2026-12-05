@@ -4,7 +4,7 @@
     <application>
         <!--
           SIWC のサインインを実機で確かめるための debug 専用画面。設定画面の UI（#44）ができるまで使う。
-          adb shell am start -n dev.yutakobayashi.tansu/dev.yutakobayashi.tansu.siwc.debug.SiwcDebugActivity
+          adb shell am start -n com.yutakobayashi.tansu/com.yutakobayashi.tansu.siwc.debug.SiwcDebugActivity
         -->
         <activity
             android:name=".debug.SiwcDebugActivity"

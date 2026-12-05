@@ -4,7 +4,7 @@
 # フォルダが未選択なら、撮影の前にフォルダを選ばせ、選び終えたらスキャナを開く。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/capture.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/capture.yaml
 # フォルダ選択は DocumentsUI（英語ロケール）を操作する。スキャナの撮影画面そのものは実機で確かめる（#88）。
 appId: ${APP_ID}
 ---

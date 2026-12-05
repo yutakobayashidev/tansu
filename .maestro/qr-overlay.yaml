@@ -2,7 +2,7 @@
 # ADR 0013: 名刺の QR コードを端末内で読み、AI の候補に重ねる。QR から読んだ値に「QR」の印が付く。
 #
 # debug ビルドで、.maestro/setup-qr.sh を実行してから流す。
-#   android-dev test -e APP_ID=dev.yutakobayashi.tansu .maestro/qr-overlay.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/qr-overlay.yaml
 # AI の読み取りは debug ビルド専用の deep link で偽のクライアントに差し替え、HTTP を送らない。
 # 偽の読み取りは `EMAIL` を読み違え、携帯と URL を落としている。
 # 開発用 AVD（Google Play ストアの無い google_apis のイメージ）は ML Kit のモデルを取得できないので、
