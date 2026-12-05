@@ -43,8 +43,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          name=$(nix develop --command apkanalyzer manifest version-name "$apk")
-          code=$(nix develop --command apkanalyzer manifest version-code "$apk")
+          # `nix develop` は、シェルに入るときの案内も標準出力に書く。値は最後の行にある。
+          name=$(nix develop --command apkanalyzer manifest version-name "$apk" | tail -n 1)
+          code=$(nix develop --command apkanalyzer manifest version-code "$apk" | tail -n 1)
           echo "versionName=$name versionCode=$code tag=$TAG"
           if [ "v$name" != "$TAG" ]; then
             echo "::error::The tag is $TAG but yosuga.version in gradle.properties is $name"
