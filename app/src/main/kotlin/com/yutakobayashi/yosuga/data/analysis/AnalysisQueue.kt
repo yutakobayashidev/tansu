@@ -51,6 +51,7 @@ val QueuedAnalysisFailure.stopsQueue: Boolean
           AnalysisFailure.Restricted,
           AnalysisFailure.ReauthenticationRequired,
           AnalysisFailure.PlanUsageNotAllowed -> true
+          AnalysisFailure.NotSent,
           AnalysisFailure.Network,
           AnalysisFailure.InvalidResponse,
           AnalysisFailure.UnreadableImage -> false

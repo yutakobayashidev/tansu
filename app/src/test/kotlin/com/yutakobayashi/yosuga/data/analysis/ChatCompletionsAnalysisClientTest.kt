@@ -157,6 +157,7 @@ class ChatCompletionsAnalysisClientTest {
 
   @Test
   fun analyze_reportsTimeoutAsNetworkFailure() = runTest {
+    // リクエストは届いている。相手が処理したかは分からないので、送っていない失敗とは分ける（ADR 0023）。
     server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
 
     assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Network), analyze())
@@ -164,13 +165,22 @@ class ChatCompletionsAnalysisClientTest {
   }
 
   @Test
-  fun analyze_reportsUnreachableServerAsNetworkFailure() = runTest {
+  fun analyze_reportsUnreachableServerAsNotSent() = runTest {
+    // 接続を張れなければ、リクエストは 1 つも出ていない（ADR 0023）。
     val credentials = credentials()
     server.shutdown()
 
     val result = client.analyze(credentials, listOf(AnalysisImage(IMAGE, "image/png")))
 
-    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Network), result)
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.NotSent), result)
+  }
+
+  @Test
+  fun analyze_reportsDisconnectAfterTheRequestAsNetworkFailure() = runTest {
+    server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+
+    assertEquals(AnalysisClientResult.Failed(AnalysisFailure.Network), analyze())
+    assertEquals(1, server.requestCount)
   }
 
   private companion object {

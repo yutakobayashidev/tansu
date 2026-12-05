@@ -203,6 +203,30 @@ class AnalysisRunnerTest {
   }
 
   @Test
+  fun requestThatWasNotSentLeavesTheAnalysisNotAnalyzed() = runTest {
+    // ADR 0023: 相手に何も届いていないので、失敗した解析として残さない。列があとで送り直せる。
+    val hash = importImage()
+    val client = AnalysisClient { AnalysisClientResult.Failed(AnalysisFailure.NotSent) }
+
+    assertEquals(AnalysisRunResult.Failed(AnalysisFailure.NotSent), runner(client).run(hash))
+
+    assertEquals(AnalysisStatus.NotAnalyzed, repository.analysis(hash)!!.status)
+  }
+
+  @Test
+  fun requestThatWasNotSentWhileAnalyzingAgainFailsLikeAnyOtherFailure() = runTest {
+    // 前の読み取り結果がある。`未解析` には戻さず、利用者がやり直すか前の結果に戻る（ADR 0016）。
+    val hash = importImage()
+    runner(FakeAnalysisClient().enqueue(AnalysisFixture.JapaneseSingle)).run(hash)
+    val client = AnalysisClient { AnalysisClientResult.Failed(AnalysisFailure.NotSent) }
+
+    runner(client).run(hash, again = true)
+
+    assertEquals(AnalysisStatus.Failed, repository.analysis(hash)!!.status)
+    assertTrue(repository.hasPreviousResult(hash))
+  }
+
+  @Test
   fun unreadableImageFailsWithoutSendingARequest() = runTest {
     val hash = repository.import(ByteArrayInputStream("not an image".toByteArray())).sourceImage
 

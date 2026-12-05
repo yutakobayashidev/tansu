@@ -45,8 +45,11 @@ object AnalysisHttp {
   /**
    * [call] を実行し、応答を [interpret] で読む。
    *
-   * 接続の失敗と、応答本文を読む途中の [IOException]（途中切断・タイムアウト）は [AnalysisFailure.Network] にする。
-   * コルーチンが中断されたら呼び出しを取り消す。
+   * 接続を張る前の失敗は [AnalysisFailure.NotSent]、リクエストを送り始めたあとの [IOException]
+   * （途中切断・タイムアウト）は [AnalysisFailure.Network] にする。コルーチンが中断されたら呼び出しを取り消す。
+   *
+   * 送り始めたかは [SingleAttempt] が数えた回数で見分ける。ネットワークインターセプターは、接続を張ってから
+   * リクエストを書く直前に呼ばれる。一度も呼ばれていなければ、相手には何も届いていない。
    */
   suspend fun execute(call: Call, interpret: (Response) -> AnalysisClientResult): AnalysisClientResult =
     suspendCancellableCoroutine { continuation ->
@@ -54,7 +57,12 @@ object AnalysisHttp {
       call.enqueue(
         object : Callback {
           override fun onFailure(call: Call, e: IOException) {
-            continuation.resume(AnalysisClientResult.Failed(AnalysisFailure.Network))
+            val attempts = call.request().tag(AttemptCount::class.java)
+            // 回数を数えていない呼び出しは、送ったかどうか分からない。送ったものとして扱う。
+            val sent = attempts == null || synchronized(attempts) { attempts.value > 0 }
+            continuation.resume(
+              AnalysisClientResult.Failed(if (sent) AnalysisFailure.Network else AnalysisFailure.NotSent)
+            )
           }
 
           override fun onResponse(call: Call, response: Response) {
