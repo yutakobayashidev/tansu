@@ -12,6 +12,14 @@ val updateGoldens = providers.gradleProperty("updateGoldens").isPresent
 val siwcEnabled = providers.gradleProperty("tansu.siwc").map(String::toBoolean).getOrElse(false)
 val siwcSourceSet = if (siwcEnabled) "siwcEnabled" else "siwcDisabled"
 
+// ADR 0020: 版は gradle.properties の `tansu.version`（x.y.z）だけで決める。versionCode はそこから作るので、
+// 版を上げれば必ず増える。リリースのタグは `v` を付けた同じ値にする。
+val appVersion = providers.gradleProperty("tansu.version").get()
+val appVersionCode =
+  Regex("""(\d+)\.(\d{1,2})\.(\d{1,2})""").matchEntire(appVersion)?.destructured?.let { (major, minor, patch) ->
+    major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()
+  } ?: error("tansu.version must be x.y.z with minor and patch below 100, but was $appVersion")
+
 android {
   namespace = "dev.yutakobayashi.tansu"
   compileSdk = 36
@@ -19,9 +27,15 @@ android {
     applicationId = "dev.yutakobayashi.tansu"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = appVersionCode
+    versionName = appVersion
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  // 依存ライブラリの一覧を APK に埋め込まない。Google Play だけが読める形式で、Play では配らない（ADR 0020）。
+  dependenciesInfo {
+    includeInApk = false
+    includeInBundle = false
   }
 
   buildTypes {

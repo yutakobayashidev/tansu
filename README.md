@@ -65,6 +65,51 @@ With the flag on, the settings screen lets the user choose the auth method,
 and analysis uses only the chosen one. The SIWC settings UI and its strings
 live in `app/src/siwcEnabled/`.
 
+## Releasing
+
+Releases are signed APKs on GitHub Releases, updated on the device with
+[Obtainium](https://github.com/ImranR98/Obtainium)
+([ADR 0020](docs/adr/0020-distribute-signed-apk-on-github-releases.md)).
+
+To cut a release:
+
+1. Raise `tansu.version` in `gradle.properties` and merge the pull request.
+2. Tag that commit on `main` with `v` + the version and push the tag:
+   `git tag v0.1.0 && git push origin v0.1.0`.
+3. Approve the `sign` job of the Release workflow run.
+
+The workflow builds without the key, signs with `scripts/sign-apk` in the
+`release` environment, attests the APK and publishes `tansu-<version>.apk`.
+A tag cannot be moved or deleted, so a failed release needs a new version.
+
+The `release` environment holds the key:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | secret | The PKCS #12 keystore, base64-encoded |
+| `RELEASE_KEYSTORE_PASSWORD` | secret | The keystore password |
+| `RELEASE_KEY_ALIAS` | variable | The key's alias |
+| `RELEASE_CERT_SHA256` | variable | SHA-256 of the signing certificate; the workflow fails if the APK is signed by another |
+
+Create the key once, with a validity of 25 years or more, and keep the keystore
+and its password in a password manager. Losing it means no further updates to
+installed copies.
+
+```bash
+keytool -genkeypair -keystore tansu-release.p12 -storetype PKCS12 \
+  -alias tansu -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=tansu"
+keytool -list -v -keystore tansu-release.p12 -alias tansu | grep SHA256
+```
+
+To sign a local build with the same checks:
+
+```bash
+android-dev gradle assembleRelease
+KEYSTORE=... KEYSTORE_PASSWORD=... KEY_ALIAS=tansu CERT_SHA256=... \
+  scripts/sign-apk app/build/outputs/apk/release/app-release-unsigned.apk tansu.apk
+```
+
 ## Testing
 
 Unit tests, Maestro flows on the emulator, and device checks (including SIWC

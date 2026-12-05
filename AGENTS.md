@@ -22,9 +22,13 @@ AVD. Report actual results and explicitly identify checks that could not run.
 Select devices explicitly with `adb -s SERIAL`; development and analysis use
 different emulator ports. Read command help before relying on CLI flags.
 
-Until the first release (Issue #113) the Room database has no migrations: when an
+Until the first release (docs/adr/0020) the Room database has no migrations: when an
 entity changes, bump `version` in `TansuDatabase` and let it recreate the database.
 Saved cards are lost on that upgrade; say so in the PR. Do not add `AutoMigration`s.
+
+The app version lives only in `tansu.version` in `gradle.properties`; a release is the
+tag `v` + that value. Read "Releasing" in README.md before changing
+`.github/workflows/release.yml` or `scripts/sign-apk`.
 
 ## Analysis
 
