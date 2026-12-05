@@ -139,7 +139,12 @@ destinations are the `NavKey`s in `NavigationKeys.kt`: `Home`, `Review`,
 
 An image is identified by the SHA-256 of its bytes (`ContentHash`), not by its
 file name. Importing copies the file into app storage unchanged, so the saved
-card always has the picture it was read from (ADR 0003).
+card always has the picture it was read from (ADR 0003). Identity is exact:
+the same file under two names is one image and is sent once, while a second
+photo of the same card, or the same photo re-encoded or resized, is a
+different image and is analyzed again. Recognizing that two images show the
+same person is the job of duplicate detection, which compares what was read
+from the cards, not the pictures (ADR 0019).
 
 ```mermaid
 sequenceDiagram
@@ -186,7 +191,12 @@ Points that shape this flow:
 - **QR codes win.** QR codes are read on the device and laid over what the
   model returned, because they carry exact values (ADR 0013).
 - **Two-sided cards are one analysis.** A front and its back are sent in one
-  request, and the result belongs to the front image (ADR 0014).
+  request, and the result belongs to the front image (ADR 0014). A pair exists
+  only when yosuga made it: two pages scanned in one capture, or a back
+  scanned later for an existing image (ADR 0016). Photos that were already in
+  the folder are never paired, so a front and a back imported as two files are
+  two images with two analyses, and there is no way to pick an existing file
+  as the back.
 - **Nothing is saved without review.** The model's output is stored as
   candidates. Only `completeReview` turns candidates into cards.
 - **Duplicates are suggested, never merged automatically.** The review screen
@@ -384,8 +394,15 @@ changes them.
 - **Contacts** (`data.contacts`): `ContactsSync` runs at startup and whenever
   `CardRepository.revision` changes. It writes each card into the address book
   the user chose and stores a fingerprint of what it wrote. The sync is
-  one-way: a contact edited or deleted on the contacts side is left alone
-  (ADR 0018).
+  one-way (ADR 0018), and it never overwrites silently:
+  - A contact **edited on the contacts side** is left as it is, also when the
+    card changes in yosuga afterwards. yosuga compares the contact with the
+    fingerprint of what it last wrote; if they differ, it skips the contact
+    and the settings screen shows how many were skipped. The user can then
+    choose to overwrite them with yosuga's content.
+  - A contact **deleted on the contacts side** is not created again.
+  - A card **deleted in yosuga** removes its contact, unless that contact was
+    edited on the contacts side.
 
 ## Testing seams
 
