@@ -106,7 +106,7 @@
     <string name="capture_preparing">撮影の準備をしています…</string>
     <string name="capture_scan_failed">スキャナを開けませんでした。通信できる状態で、もう一度お試しください。</string>
     <plurals name="home_analyzing">
-        <item quantity="other">%1$d 枚を解析しています。終わると「確認待ち」になります。撮影を終えるには、スキャナを閉じてください。</item>
+        <item quantity="other">%1$d 枚を解析しています。終わると「確認待ち」になります。アプリを閉じても、解析は続きます。</item>
     </plurals>
     <string name="home_analysis_cancel">中止</string>
     <plurals name="home_analyze_all">
