@@ -36,7 +36,9 @@ jobs:
           github_access_token: ${{ github.token }}
           nix_conf: |
             access-tokens = github.com=${{ github.token }}
-      - run: nix develop --command android-dev gradle assembleRelease
+      # ビルドが終わったあとも Gradle のプロセスが残り、ステップが返ってこないことがあった。デーモンを使わない。
+      - run: nix develop --command android-dev gradle --no-daemon assembleRelease
+        timeout-minutes: 25
       - name: Check that the APK's version matches the tag
         id: version
         env:

@@ -59,7 +59,10 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
           restore-keys: |
             gradle-${{ runner.os }}-
-      - run: nix develop --command android-dev gradle "-Pyosuga.siwc=$SIWC" assembleDebug assembleRelease testDebugUnitTest lintDebug
+      # ビルドが終わったあとも Gradle のプロセスが残り、このステップが返ってこないことがあった（#125・#130）。
+      # デーモンを使わずに、ビルドごとにプロセスを終わらせる。それでも返ってこなければ、ジョブの上限より早く失敗させる。
+      - run: nix develop --command android-dev gradle --no-daemon "-Pyosuga.siwc=$SIWC" assembleDebug assembleRelease testDebugUnitTest lintDebug
+        timeout-minutes: 25
       - name: Check that the APK contains SIWC classes only when the flag is on
         run: |
           # apkanalyzer が失敗したら、ここでステップを止める。
