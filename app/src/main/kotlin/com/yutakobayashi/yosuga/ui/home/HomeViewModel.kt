@@ -2,7 +2,9 @@ package com.yutakobayashi.yosuga.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yutakobayashi.yosuga.data.analysis.AnalysisMode
 import com.yutakobayashi.yosuga.data.analysis.AnalysisQueue
+import com.yutakobayashi.yosuga.data.analysis.QueuedAnalysisFailure
 import com.yutakobayashi.yosuga.data.capture.CapturedPage
 import com.yutakobayashi.yosuga.data.capture.DocumentScanner
 import com.yutakobayashi.yosuga.data.folder.CaptureFolder
@@ -100,6 +102,9 @@ class HomeViewModel(
   val analyzingCount: StateFlow<Int> =
     analysisQueue.pending.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, analysisQueue.pending.value.size)
 
+  /** 列が、待っている画像を残して止まった理由。次に解析を始めると消える。 */
+  val halted: StateFlow<QueuedAnalysisFailure?> = analysisQueue.halted
+
   private val _capture = MutableStateFlow<CaptureUiState>(CaptureUiState.Idle)
   val capture: StateFlow<CaptureUiState> = _capture.asStateFlow()
 
@@ -160,6 +165,24 @@ class HomeViewModel(
       captureAfterPick = false
       _capture.value = CaptureUiState.Idle
     }
+  }
+
+  /**
+   * 一覧で未処理の画像を、すべて解析の列に入れる。まだ解析していない画像と、失敗した解析の両方を含む。
+   *
+   * 利用者が枚数を確かめて押したときにだけ呼ぶ。失敗した解析を送り直すのも、この操作のときだけである。
+   */
+  fun analyzeAllUnprocessed() {
+    if (!isAnalysisReady.value) return
+    val loaded = _folder.value as? FolderUiState.Loaded ?: return
+    loaded.images
+      .filter { it.progress == ImageProgress.Unprocessed }
+      .forEach { analysisQueue.enqueue(it.uri, AnalysisMode.Retry) }
+  }
+
+  /** 解析を待っている画像を列から外す。解析中の 1 枚は最後まで進む。 */
+  fun cancelWaitingAnalyses() {
+    analysisQueue.cancelWaiting()
   }
 
   /** 「撮影」を押した。保存先を確かめてからスキャナを開く。 */

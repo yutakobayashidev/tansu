@@ -172,10 +172,15 @@ sequenceDiagram
 
 Points that shape this flow:
 
-- **Analyses run in a queue.** The review screen and continuous capture both
-  enqueue; `AnalysisQueue` imports the image and runs one analysis at a time in
+- **Analyses run in a queue.** The review screen, continuous capture and the
+  home screen's "analyze all unprocessed" button all enqueue; `AnalysisQueue` imports the image and runs one analysis at a time in
   an application-wide scope. Leaving the screen does not stop it, and the
   result waits as `AwaitingReview` (ADR 0015).
+- **The queue stops when the next image would fail the same way.** A usage
+  limit, an authentication failure or a missing setting does not depend on the
+  image, so the queue drops the images still waiting instead of sending them.
+  A failure that belongs to one image (network, unreadable image, malformed
+  response) does not stop it (ADR 0022).
 - **One request per analysis.** `AnalysisClient.analyze` sends at most one HTTP
   request and never retries on its own. A retry is the user running a failed
   analysis again.

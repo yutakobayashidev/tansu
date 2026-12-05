@@ -29,10 +29,11 @@
 | [0012](0012-rfc3986-links-and-alternate-org-name.md) | Accepted | 印字された URL は書き出すときに RFC 3986 の URI にする（スキームの無い書き方は DNS 名として正しいときだけ `https://` を補う）。組織名の別表記を `org_alt` として残す |
 | [0013](0013-read-qr-codes-on-device-and-prefer-them.md) | Accepted | 名刺の QR コードを端末内（ML Kit）で読み、連絡先は同じ人の候補に重ねて QR の値を優先する。URL は候補が 1 件のときだけ足す |
 | [0014](0014-capture-with-document-scanner-and-two-sided-cards.md) | Accepted | ML Kit のドキュメントスキャナで撮影を内蔵し、最大 2 ページを表と裏の組として 1 回の要求で解析する |
-| [0015](0015-continuous-capture-with-background-analysis.md) | Accepted | 解析の設定があれば、撮影した名刺を撮影の操作として裏で 1 枚ずつ解析し、すぐ次のスキャナを開く。結果はあとで一覧から確認して保存する |
+| [0015](0015-continuous-capture-with-background-analysis.md) | Accepted（列が止まる条件は 0022 で置換） | 解析の設定があれば、撮影した名刺を撮影の操作として裏で 1 枚ずつ解析し、すぐ次のスキャナを開く。結果はあとで一覧から確認して保存する |
 | [0016](0016-delete-image-completely-and-add-back-later.md) | Accepted | 「写真ごと削除」で、フォルダの画像（両面なら表と裏）と名刺・解析・複製をまとめて消せる。片面の画像に、スキャナで裏を後から追加して解析し直せる。保存済みの名刺は、確認して保存した時点で置き換える |
 | [0017](0017-record-analysis-provenance-for-regeneration.md) | Accepted | 解析の由来（モデル名・指示文とスキーマの識別子・時刻）を解析と名刺に記録する。解析し直した名刺の `UID` は、氏名の一致に加え、対応が 1 通りに決まるときも引き継ぐ。一括で作り直す機能は作らない |
 | [0018](0018-sync-cards-to-contacts-for-carddav.md) | Accepted | 名刺を DAVx⁵ のアドレス帳のアカウントに連絡先として書き込み、CardDAV との同期は DAVx⁵ に任せる。一方向で、連絡先側の編集は上書きしない。前提は実験 0002 で確かめた |
 | [0019](0019-detect-and-merge-duplicate-cards.md) | Accepted | 同じ人の名刺を、メール・携帯番号・氏名（旧字体を寄せる）の一致で見つけ、利用者の判断でまとめる。先に保存した名刺の `UID` を残し、所属は選んだ側、連絡先は両方、名刺の画像は両方を残す。自動ではまとめない |
 | [0020](0020-distribute-signed-apk-on-github-releases.md) | Accepted | 署名した APK を GitHub Releases に置き、更新は Obtainium に任せる。`v*` のタグで CI がビルドし、承認の要る Environment の鍵で `apksigner` だけが署名する。版は `yosuga.version` の 1 か所で決める |
 | [0021](0021-rename-to-yosuga.md) | Accepted | アプリの名前を yosuga に、パッケージ名を `com.yutakobayashi.yosuga` に、リポジトリを `yutakobayashidev/yosuga` にする。最初のリリースの前に、固定される識別子を揃える |
+| [0022](0022-analyze-all-unprocessed-and-stop-on-repeating-failures.md) | Accepted | 未処理の画像を、枚数を確認したうえでまとめて解析の列に入れる。列は、次の画像でも同じ理由で失敗する場合（利用上限・認証など）に、残りを送らずに止まる。ADR 0015 の「失敗しても次へ進む」を置き換える |

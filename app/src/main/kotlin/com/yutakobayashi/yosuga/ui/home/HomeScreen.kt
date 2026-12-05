@@ -40,8 +40,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,10 +68,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yutakobayashi.yosuga.R
 import com.yutakobayashi.yosuga.appContainer
+import com.yutakobayashi.yosuga.data.analysis.QueuedAnalysisFailure
 import com.yutakobayashi.yosuga.data.capture.ScannerUnavailableException
 import com.yutakobayashi.yosuga.domain.FolderImage
 import com.yutakobayashi.yosuga.domain.ImageProgress
 import com.yutakobayashi.yosuga.ui.export.ExportAction
+import com.yutakobayashi.yosuga.ui.review.guidance
+import com.yutakobayashi.yosuga.ui.review.toFailure
 import com.yutakobayashi.yosuga.ui.settings.LocalSelectedAuthMethod
 import com.yutakobayashi.yosuga.ui.settings.settingsRequiredBody
 import com.yutakobayashi.yosuga.ui.theme.YosugaTheme
@@ -98,6 +103,7 @@ fun HomeScreen(
   val canCapture by viewModel.canCapture.collectAsStateWithLifecycle()
   val analyzingCount by viewModel.analyzingCount.collectAsStateWithLifecycle()
   val capture by viewModel.capture.collectAsStateWithLifecycle()
+  val halted by viewModel.halted.collectAsStateWithLifecycle()
   val pickFolder =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
       if (uri != null) viewModel.onFolderSelected(uri.toString()) else viewModel.onFolderPickCancelled()
@@ -154,6 +160,9 @@ fun HomeScreen(
     onRepickFolderForCapture = viewModel::onRepickFolderForCapture,
     onDismissCapture = viewModel::onCaptureHandled,
     analyzingCount = analyzingCount,
+    halted = halted,
+    onAnalyzeAll = viewModel::analyzeAllUnprocessed,
+    onCancelAnalysis = viewModel::cancelWaitingAnalyses,
     modifier = modifier,
   )
 }
@@ -176,7 +185,38 @@ internal fun HomeScreen(
   onRepickFolderForCapture: () -> Unit = {},
   onDismissCapture: () -> Unit = {},
   analyzingCount: Int = 0,
+  /** 列が、待っている画像を残して止まった理由。 */
+  halted: QueuedAnalysisFailure? = null,
+  /** 未処理の画像をすべて解析する。利用者が枚数を確かめたあとに呼ぶ。 */
+  onAnalyzeAll: () -> Unit = {},
+  /** 解析を待っている画像を、列から外す。 */
+  onCancelAnalysis: () -> Unit = {},
 ) {
+  val unprocessedCount =
+    (folder as? FolderUiState.Loaded)?.images.orEmpty().count { it.progress == ImageProgress.Unprocessed }
+  var confirmingAnalyzeAll by remember { mutableStateOf(false) }
+  if (confirmingAnalyzeAll) {
+    AlertDialog(
+      onDismissRequest = { confirmingAnalyzeAll = false },
+      modifier = Modifier.testTag(HomeTestTags.ANALYZE_ALL_CONFIRM),
+      title = { Text(pluralStringResource(R.plurals.home_analyze_all_title, unprocessedCount, unprocessedCount)) },
+      text = { Text(pluralStringResource(R.plurals.home_analyze_all_body, unprocessedCount, unprocessedCount)) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            confirmingAnalyzeAll = false
+            onAnalyzeAll()
+          },
+          modifier = Modifier.testTag(HomeTestTags.ANALYZE_ALL_CONFIRM_ACTION),
+        ) {
+          Text(stringResource(R.string.home_analyze_all_confirm))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { confirmingAnalyzeAll = false }) { Text(stringResource(R.string.home_analyze_all_dismiss)) }
+      },
+    )
+  }
   CaptureDialog(capture, onRepickFolder = onRepickFolderForCapture, onDismiss = onDismissCapture)
   Scaffold(
     modifier = modifier,
@@ -218,11 +258,46 @@ internal fun HomeScreen(
         SettingsRequiredNotice(onOpenSettings = onOpenSettings)
       }
       if (analyzingCount > 0) {
-        Text(
-          pluralStringResource(R.plurals.home_analyzing, analyzingCount, analyzingCount),
-          style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.testTag(HomeTestTags.ANALYZING_NOTICE),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            pluralStringResource(R.plurals.home_analyzing, analyzingCount, analyzingCount),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).testTag(HomeTestTags.ANALYZING_NOTICE),
+          )
+          // 2 枚以上あれば、まだ始めていない画像を外せる。解析中の 1 枚は最後まで進む。
+          if (analyzingCount > 1) {
+            TextButton(onClick = onCancelAnalysis, modifier = Modifier.testTag(HomeTestTags.ANALYSIS_CANCEL)) {
+              Text(stringResource(R.string.home_analysis_cancel))
+            }
+          }
+        }
+      }
+      if (halted != null) {
+        // 次の画像も同じ理由で失敗するので、列を止めた。理由と、残りを送っていないことを伝える。
+        Card(
+          modifier = Modifier.fillMaxWidth().testTag(HomeTestTags.ANALYSIS_HALTED),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        ) {
+          Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val guidance = halted.toFailure().guidance()
+            Text(stringResource(R.string.home_analysis_halted_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(guidance.message), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.home_analysis_halted_rest), style = MaterialTheme.typography.bodyMedium)
+            if (guidance.opensSettings) {
+              OutlinedButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings_required_action)) }
+            }
+          }
+        }
+      }
+      // 未処理の画像をまとめて解析する。解析が動いている間は出さない。
+      if (unprocessedCount > 0 && analyzingCount == 0) {
+        OutlinedButton(
+          onClick = { confirmingAnalyzeAll = true },
+          enabled = isSettingsComplete,
+          modifier = Modifier.fillMaxWidth().testTag(HomeTestTags.ANALYZE_ALL),
+        ) {
+          Text(pluralStringResource(R.plurals.home_analyze_all, unprocessedCount, unprocessedCount))
+        }
       }
       FolderSection(
         folder = folder,
@@ -497,6 +572,11 @@ private fun progressLabel(progress: ImageProgress): String =
 private val THUMBNAIL_SIZE = 160.dp
 
 object HomeTestTags {
+  const val ANALYZE_ALL = "home_analyze_all"
+  const val ANALYZE_ALL_CONFIRM = "home_analyze_all_confirm"
+  const val ANALYZE_ALL_CONFIRM_ACTION = "home_analyze_all_confirm_action"
+  const val ANALYSIS_CANCEL = "home_analysis_cancel"
+  const val ANALYSIS_HALTED = "home_analysis_halted"
   const val SETTINGS_ACTION = "home_settings_action"
   const val SAVED_IMAGES_ACTION = "home_saved_images_action"
   const val SETTINGS_REQUIRED_NOTICE = "home_settings_required_notice"

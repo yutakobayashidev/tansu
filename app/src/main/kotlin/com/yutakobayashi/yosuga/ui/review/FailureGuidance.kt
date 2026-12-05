@@ -3,6 +3,7 @@ package com.yutakobayashi.yosuga.ui.review
 import androidx.annotation.StringRes
 import com.yutakobayashi.yosuga.R
 import com.yutakobayashi.yosuga.data.analysis.AnalysisFailure
+import com.yutakobayashi.yosuga.data.analysis.QueuedAnalysisFailure
 
 /**
  * 解析が失敗したときに、利用者へ示す次の行動。
@@ -19,6 +20,15 @@ data class FailureGuidance(
 
 /** ChatGPT の使用量の設定。利用上限に達したときに開く。 */
 const val CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage"
+
+/** 解析の列が覚えている理由を、案内に使う形にする。画像を読めなかった理由は、案内では区別しない。 */
+fun QueuedAnalysisFailure.toFailure(): Failure =
+  when (this) {
+    is QueuedAnalysisFailure.Analysis -> Failure.Analysis(reason)
+    QueuedAnalysisFailure.NotConfigured -> Failure.NotConfigured
+    QueuedAnalysisFailure.Unavailable,
+    QueuedAnalysisFailure.Unexpected -> Failure.Unknown
+  }
 
 /**
  * 失敗の分類から案内を選ぶ。分類だけを見て選び、どの認証方式で失敗したかは見ない（ADR 0007）。

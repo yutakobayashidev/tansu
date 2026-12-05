@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.yutakobayashi.yosuga.R
+import com.yutakobayashi.yosuga.data.analysis.QueuedAnalysisFailure
+import com.yutakobayashi.yosuga.data.analysis.AnalysisFailure
 import com.yutakobayashi.yosuga.domain.FolderImage
 import com.yutakobayashi.yosuga.domain.ImageProgress
 import com.yutakobayashi.yosuga.ui.theme.YosugaTheme
@@ -76,6 +78,75 @@ class HomeScreenTest {
     composeTestRule
       .onNodeWithContentDescription("front.jpg、${string(R.string.progress_unprocessed)}、${string(R.string.home_two_sided)}")
       .assertExists()
+  }
+
+  @Test
+  fun analyzingAllAsksForTheNumberOfImagesBeforeSending() {
+    // 未処理の画像だけを数える。確認で枚数を示し、確かめてから解析を始める。
+    val images =
+      listOf(
+        FolderImage("content://tree/document/a.jpg", "a.jpg", 3, 1, ImageProgress.Unprocessed),
+        FolderImage("content://tree/document/b.jpg", "b.jpg", 2, 1, ImageProgress.Unprocessed),
+        FolderImage("content://tree/document/c.jpg", "c.jpg", 1, 1, ImageProgress.Completed),
+      )
+    var started = 0
+    composeTestRule.setContent {
+      YosugaTheme {
+        HomeScreen(
+          isSettingsComplete = true,
+          onOpenSettings = {},
+          folder = FolderUiState.Loaded("名刺", images),
+          onAnalyzeAll = { started++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("未処理の 2 枚を解析").performClick()
+    assertEquals(0, started)
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYZE_ALL_CONFIRM).assertIsDisplayed()
+    composeTestRule.onNodeWithText("2 枚を解析しますか？").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYZE_ALL_CONFIRM_ACTION).performClick()
+
+    assertEquals(1, started)
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYZE_ALL_CONFIRM).assertDoesNotExist()
+  }
+
+  @Test
+  fun analysisInProgressOffersToCancelInsteadOfAnalyzingAll() {
+    val image = FolderImage("content://tree/document/a.jpg", "a.jpg", 1, 1, ImageProgress.Unprocessed)
+    var cancelled = 0
+    composeTestRule.setContent {
+      YosugaTheme {
+        HomeScreen(
+          isSettingsComplete = true,
+          onOpenSettings = {},
+          folder = FolderUiState.Loaded("名刺", listOf(image)),
+          analyzingCount = 3,
+          onCancelAnalysis = { cancelled++ },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYZE_ALL).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYSIS_CANCEL).performClick()
+    assertEquals(1, cancelled)
+  }
+
+  @Test
+  fun queueThatStoppedTellsWhyAndThatTheRestWasNotSent() {
+    composeTestRule.setContent {
+      YosugaTheme {
+        HomeScreen(
+          isSettingsComplete = true,
+          onOpenSettings = {},
+          halted = QueuedAnalysisFailure.Analysis(AnalysisFailure.UsageLimitReached),
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(HomeTestTags.ANALYSIS_HALTED).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.review_failed_usage_limit)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(string(R.string.home_analysis_halted_rest)).assertIsDisplayed()
   }
 
   @Test
