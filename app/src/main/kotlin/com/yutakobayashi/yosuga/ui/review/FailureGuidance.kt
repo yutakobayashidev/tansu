@@ -27,7 +27,8 @@ fun QueuedAnalysisFailure.toFailure(): Failure =
     is QueuedAnalysisFailure.Analysis -> Failure.Analysis(reason)
     QueuedAnalysisFailure.NotConfigured -> Failure.NotConfigured
     QueuedAnalysisFailure.Unavailable,
-    QueuedAnalysisFailure.Unexpected -> Failure.Unknown
+    QueuedAnalysisFailure.Unexpected,
+    QueuedAnalysisFailure.Interrupted -> Failure.Unknown
   }
 
 /**

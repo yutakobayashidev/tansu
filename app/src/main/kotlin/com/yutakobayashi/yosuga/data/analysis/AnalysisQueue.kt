@@ -1,8 +1,6 @@
 package com.yutakobayashi.yosuga.data.analysis
 
 import com.yutakobayashi.yosuga.data.folder.FolderRepository
-import com.yutakobayashi.yosuga.domain.AnalysisStatus
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +25,11 @@ sealed interface QueuedAnalysisFailure {
 
   /** 想定外の例外で解析を終えられなかった。 */
   data object Unexpected : QueuedAnalysisFailure
+
+  /**
+   * 解析の途中でプロセスが終わった（ADR 0023）。リクエストを送ったかもしれないので、自動では送り直さない。
+   */
+  data object Interrupted : QueuedAnalysisFailure
 }
 
 /**
@@ -40,7 +43,8 @@ val QueuedAnalysisFailure.stopsQueue: Boolean
     when (this) {
       QueuedAnalysisFailure.NotConfigured -> true
       QueuedAnalysisFailure.Unavailable,
-      QueuedAnalysisFailure.Unexpected -> false
+      QueuedAnalysisFailure.Unexpected,
+      QueuedAnalysisFailure.Interrupted -> false
       is QueuedAnalysisFailure.Analysis ->
         when (reason) {
           AnalysisFailure.Authentication,
@@ -121,26 +125,17 @@ private val NOT_HALTED: StateFlow<QueuedAnalysisFailure?> = MutableStateFlow<Que
  * 取り込みか解析に失敗しても次の画像へ進み、理由を [failures] に残す。
  */
 class SequentialAnalysisQueue(
-  private val folders: FolderRepository,
-  private val runner: AnalysisRunner,
+  folders: FolderRepository,
+  runner: AnalysisRunner,
   scope: CoroutineScope,
 ) : AnalysisQueue {
+  private val step = AnalysisStep(folders, runner)
+
   /**
    * 待っている画像を、どの状態から解析するか。同じ画像をもう一度入れたときは、強いほう（[AnalysisMode] の後ろ）に
    * 上げる。連続撮影で待っている画像に裏を足したとき（ADR 0016）に、解析し直しの依頼を落とさない。
    */
   private val modes = ConcurrentHashMap<String, AnalysisMode>()
-
-  /** 1 枚の結果。 */
-  private sealed interface Outcome {
-    /** 読み取れた。 */
-    data object Read : Outcome
-
-    /** 解析しなかった（解析済み、または送り直さない `失敗`）。覚えている理由はそのままにする。 */
-    data object Skipped : Outcome
-
-    class Failed(val failure: QueuedAnalysisFailure) : Outcome
-  }
 
   private val _pending = MutableStateFlow(emptySet<String>())
   override val pending: StateFlow<Set<String>> = _pending.asStateFlow()
@@ -164,24 +159,24 @@ class SequentialAnalysisQueue(
         running = documentUri
         val outcome =
           try {
-            analyze(documentUri, modes.remove(documentUri) ?: AnalysisMode.New)
+            step.analyze(documentUri, modes.remove(documentUri) ?: AnalysisMode.New)
           } catch (e: CancellationException) {
             // 列そのものが止められたのでなければ、1 枚の中断で列を止めない。
             ensureActive()
-            Outcome.Failed(QueuedAnalysisFailure.Unexpected)
+            AnalysisStep.Outcome.Failed(QueuedAnalysisFailure.Unexpected)
           } catch (_: Exception) {
             // 想定外の失敗でも次の画像へ進む。解析の状態は `失敗` か未取り込みで、解析し直せる。
-            Outcome.Failed(QueuedAnalysisFailure.Unexpected)
+            AnalysisStep.Outcome.Failed(QueuedAnalysisFailure.Unexpected)
           }
         // 理由を先に出してから列から外す。列から外れたのを見た画面が、理由を読み落とさない。
         when (outcome) {
-          Outcome.Read -> _failures.update { it - documentUri }
-          Outcome.Skipped -> Unit
-          is Outcome.Failed -> _failures.update { it + (documentUri to outcome.failure) }
+          AnalysisStep.Outcome.Read -> _failures.update { it - documentUri }
+          AnalysisStep.Outcome.Skipped -> Unit
+          is AnalysisStep.Outcome.Failed -> _failures.update { it + (documentUri to outcome.failure) }
         }
         running = null
         _pending.update { it - documentUri }
-        if (outcome is Outcome.Failed && outcome.failure.stopsQueue && _pending.value.isNotEmpty()) {
+        if (outcome is AnalysisStep.Outcome.Failed && outcome.failure.stopsQueue && _pending.value.isNotEmpty()) {
           // 次の画像も同じ理由で失敗する。待っている画像は送らずに外し、理由を残す。
           cancelWaiting()
           _halted.value = outcome.failure
@@ -205,36 +200,5 @@ class SequentialAnalysisQueue(
       current + documentUri
     }
     if (added) requests.trySend(documentUri)
-  }
-
-  private suspend fun analyze(documentUri: String, mode: AnalysisMode): Outcome {
-    val analysis =
-      try {
-        folders.import(documentUri)
-      } catch (_: IOException) {
-        return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
-      } catch (_: SecurityException) {
-        return Outcome.Failed(QueuedAnalysisFailure.Unavailable)
-      }
-    val again = mode == AnalysisMode.Again
-    when (analysis.status) {
-      AnalysisStatus.NotAnalyzed -> Unit
-      AnalysisStatus.Failed -> if (mode == AnalysisMode.New) return Outcome.Skipped
-      // 記録の直前に止まった解析。次に DB を開くと `失敗` になる（AC8）。
-      AnalysisStatus.Analyzing -> return Outcome.Skipped
-      // 同じ内容の画像を既に解析している。解析し直すのでなければ送り直さず、その結果を使う。
-      is AnalysisStatus.AwaitingReview, AnalysisStatus.Completed -> if (!again) return Outcome.Skipped
-    }
-    try {
-      folders.importBack(analysis.sourceImage)
-    } catch (_: IOException) {
-      // 裏を読めなければ表だけを解析する。表は読めているので、解析そのものは止めない。
-    } catch (_: SecurityException) {
-    }
-    return when (val result = runner.run(analysis.sourceImage, again)) {
-      is AnalysisRunResult.Read -> Outcome.Read
-      is AnalysisRunResult.Failed -> Outcome.Failed(QueuedAnalysisFailure.Analysis(result.failure))
-      AnalysisRunResult.NotConfigured -> Outcome.Failed(QueuedAnalysisFailure.NotConfigured)
-    }
   }
 }

@@ -210,7 +210,8 @@ Points that shape this flow:
   response) does not stop it (ADR 0022).
 - **One request per analysis.** `AnalysisClient.analyze` sends at most one HTTP
   request and never retries on its own. A retry is the user running a failed
-  analysis again.
+  analysis again. The one exception is a request that was never sent: the
+  queue sends it later, because nothing reached the provider (ADR 0023).
 - **The runner does not know the auth method.** It asks an
   `AnalysisClientProvider` for a client. BYO returns a Chat Completions client,
   SIWC a Responses API client; both use the prompt and schema in
@@ -278,15 +279,37 @@ replaces it:
 Candidates can therefore exist under a `Failed` analysis. They are not shown
 until the user restores them.
 
-### What does not survive a process restart
+### Background work and process restarts
 
-`AnalysisQueue` is an in-memory queue in an application-wide coroutine scope.
-There is no foreground service and no WorkManager job behind it (ADR 0015).
-If the process ends while images are waiting, the queue is lost: the image
-being analyzed becomes `Failed` on the next start, and the ones still waiting
-stay unprocessed. Nothing is deleted, because a captured photo is written to
-the folder before it is queued, but the user has to start those analyses
-again by hand.
+`AnalysisQueue` is backed by WorkManager (ADR 0023). Each image is one unit of
+work, saved by WorkManager before it runs, with a "network connected"
+constraint. Work therefore continues after the app is closed, waits while the
+device is offline, and resumes when the process is started again. A mutex in
+the process keeps the units running one at a time.
+
+What happens to an image depends on whether the request can have reached the
+provider:
+
+| Situation | Request reached the provider? | What happens |
+| --- | --- | --- |
+| Still waiting when the process ended | No | Resumes automatically |
+| Offline, or the connection could not be opened (`NotSent`) | No | Status goes back to `NotAnalyzed`; the work waits for the network and runs again, up to five times |
+| Response lost after the request was sent (`Network`) | Maybe | `Failed`; the user runs it again |
+| Process ended while the analysis was running | Maybe | `Failed` on the next start; the user runs it again |
+
+`NotSent` is told apart from `Network` by the interceptor in `AnalysisHttp`
+that counts attempts: a network interceptor runs only after the connection is
+open, so a failure with a count of zero means nothing was sent.
+
+WorkManager re-runs work that was interrupted, which would send a second
+request. `BackgroundAnalysis` prevents that with a marker: it records the
+work's id before starting and removes it when the analysis returns. If the
+marker is already there when the work starts, an earlier run was interrupted
+after it may have sent the request, so the work finishes as a failure without
+sending anything.
+
+The reasons for failures are kept in memory only. After a restart the image is
+`Failed` but the review screen can no longer say why.
 
 ## Stored data
 
