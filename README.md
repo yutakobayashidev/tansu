@@ -126,6 +126,7 @@ app/                  Android application module
   src/siwcDisabled/   wiring compiled otherwise
 analysis-core/        analysis client interface, shared prompt and schema (ADR 0007)
 siwc/                 Sign in with ChatGPT module (ADR 0006)
+docs/architecture.md  modules, data flow and stored data, with diagrams
 docs/adr/             architecture decision records
 docs/experiments/     SIWC reachability experiments
 docs/testing.md       how to run tests and device checks
