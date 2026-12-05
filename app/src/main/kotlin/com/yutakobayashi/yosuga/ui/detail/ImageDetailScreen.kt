@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yutakobayashi.yosuga.R
@@ -81,6 +82,8 @@ fun ImageDetailScreen(
   modifier: Modifier = Modifier,
   /** 裏を足して解析し直し始めた画像の、解析画面へ移る（ADR 0016）。 */
   onOpenReview: (FolderImage) -> Unit = {},
+  /** 名刺の項目を手で直す画面を開く（ADR 0024）。 */
+  onEditCard: (Uid) -> Unit = {},
 ) {
   val context = LocalContext.current
   val container = context.appContainer
@@ -88,6 +91,11 @@ fun ImageDetailScreen(
     ImageDetailViewModel(sourceImage, container.cardRepository, container.folderRepository, container.analysisQueue)
   }
   val state by viewModel.state.collectAsStateWithLifecycle()
+  // 編集画面から戻ったときに、直した内容を出す。
+  LifecycleResumeEffect(viewModel) {
+    viewModel.refresh()
+    onPauseOrDispose {}
+  }
   LaunchedEffect(state) {
     if (state == ImageDetailUiState.Discarded) {
       Toast.makeText(context, R.string.detail_discarded, Toast.LENGTH_SHORT).show()
@@ -123,6 +131,7 @@ fun ImageDetailScreen(
     onBack = onBack,
     onShare = viewModel::share,
     onDelete = viewModel::delete,
+    onEdit = onEditCard,
     onDeleteCompletely = viewModel::deleteCompletely,
     onAddBack = if (canCaptureBack && isAnalysisReady) captureBack else null,
     onAnalyzeAgain = if (isAnalysisReady) viewModel::analyzeAgain else null,
@@ -142,6 +151,7 @@ internal fun ImageDetailScreen(
   onShare: () -> Unit,
   onDelete: (Uid) -> Unit,
   onDeleteCompletely: () -> Unit = {},
+  onEdit: (Uid) -> Unit = {},
   /** 裏を撮って解析し直す（ADR 0016）。スキャナか解析を使えないときは `null` にし、ボタンを出さない。 */
   onAddBack: (() -> Unit)? = null,
   /** 足してある裏と表で解析し直す（ADR 0016）。解析を使えないときは `null`。 */
@@ -187,7 +197,7 @@ internal fun ImageDetailScreen(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(16.dp).testTag(ImageDetailTestTags.MISSING),
           )
-        is ImageDetailUiState.Loaded -> Loaded(state, onDelete, loadImage, onAddBack, onAnalyzeAgain)
+        is ImageDetailUiState.Loaded -> Loaded(state, onDelete, loadImage, onAddBack, onAnalyzeAgain, onEdit)
       }
     }
   }
@@ -200,6 +210,7 @@ private fun Loaded(
   loadImage: CopiedImageLoader,
   onAddBack: (() -> Unit)?,
   onAnalyzeAgain: (() -> Unit)?,
+  onEdit: (Uid) -> Unit = {},
 ) {
   // 全画面で出している面。表は 0、裏は 1。
   var fullScreenSide by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -269,6 +280,7 @@ private fun Loaded(
         registeredAt = state.registeredAt[card.uid],
         enabled = !state.isBusy,
         onDelete = { confirming = card.uid.toString() },
+        onEdit = { onEdit(card.uid) },
       )
     }
     // 同じ人の名刺をまとめたとき（ADR 0019）の、もう一方の名刺の写真。昔の名刺を見返せる。
@@ -341,7 +353,14 @@ private fun FullScreenImage(file: File, loadImage: CopiedImageLoader, onDismiss:
 }
 
 @Composable
-private fun SavedCardItem(index: Int, card: Card, registeredAt: Long?, enabled: Boolean, onDelete: () -> Unit) {
+private fun SavedCardItem(
+  index: Int,
+  card: Card,
+  registeredAt: Long?,
+  enabled: Boolean,
+  onDelete: () -> Unit,
+  onEdit: () -> Unit = {},
+) {
   Card(Modifier.fillMaxWidth().testTag(ImageDetailTestTags.card(index))) {
     Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
       PropertyRow(stringResource(R.string.property_fn), card.fn.value)
@@ -367,6 +386,9 @@ private fun SavedCardItem(index: Int, card: Card, registeredAt: Long?, enabled: 
       details.note?.let { PropertyRow(stringResource(R.string.property_note), it.value) }
       registeredAt?.let { PropertyRow(stringResource(R.string.property_registered), registeredDate(it)) }
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onEdit, enabled = enabled, modifier = Modifier.testTag(ImageDetailTestTags.edit(index))) {
+          Text(stringResource(R.string.edit_action))
+        }
         TextButton(onClick = onDelete, enabled = enabled, modifier = Modifier.testTag(ImageDetailTestTags.delete(index))) {
           Text(stringResource(R.string.detail_delete), color = if (enabled) MaterialTheme.colorScheme.error else Color.Unspecified)
         }
@@ -435,6 +457,8 @@ object ImageDetailTestTags {
   fun card(index: Int) = "detail_card_$index"
 
   fun delete(index: Int) = "detail_delete_$index"
+
+  fun edit(index: Int) = "detail_edit_$index"
 }
 
 private val PREVIEW_CARDS =

@@ -124,6 +124,11 @@ internal data class CardEntity(
    * この名刺を最初に保存した時刻（エポックからのミリ秒）。解析し直しても、ほかの名刺をまとめても変えない。
    */
   @ColumnInfo(name = "created_at") val createdAt: Long? = null,
+  /**
+   * 利用者が手で直した項目の名前（[com.yutakobayashi.yosuga.domain.CardField]、ADR 0024）。解析し直した結果を
+   * 確認するときに、手で直した値を残せるようにする。知らない名前は読み飛ばす。
+   */
+  @ColumnInfo(name = "edited_fields", defaultValue = "[]") val editedFields: List<String> = emptyList(),
 )
 
 /** `FN` 以外の項目。複数の値を持てる項目は、JSON 配列で 1 列に収める。 */

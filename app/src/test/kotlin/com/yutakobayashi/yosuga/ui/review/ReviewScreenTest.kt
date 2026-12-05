@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -325,6 +326,38 @@ class ReviewScreenTest {
     show(ReviewUiState.NotAnalyzed(Failure.Analysis(AnalysisFailure.Network)))
 
     composeTestRule.onNodeWithTag(ReviewTestTags.PREVIOUS_RESULT).assertDoesNotExist()
+  }
+
+  @Test
+  fun valueEditedByHandIsOfferedAgainstTheNewReading() {
+    // ADR 0024: 既定は手で直した値。新しい読み取りを選ぶと、その項目だけ知らせる。
+    val chosen = mutableListOf<Triple<Int, CardField, Boolean>>()
+    state =
+      ReviewUiState.Reviewing(
+        ReadResultReview.of(listOf(candidate("山田 太郎"))),
+        editConflicts = mapOf(0 to listOf(EditConflict(CardField.Org, listOf("手で直した会社"), listOf("読み取った会社")))),
+      )
+    composeTestRule.setContent {
+      YosugaTheme {
+        ReviewScreen(
+          title = "card.png",
+          state = state,
+          isSettingsComplete = true,
+          onBack = {},
+          onOpenSettings = {},
+          onAnalyze = {},
+          onSelect = { _, _ -> },
+          onSave = {},
+          onChooseEdit = { index, field, useNew -> chosen += Triple(index, field, useNew) },
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag(ReviewTestTags.editConflicts(0)).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag(ReviewTestTags.editChoice(0, CardField.Org, false)).assertIsSelected()
+    composeTestRule.onNodeWithTag(ReviewTestTags.editChoice(0, CardField.Org, true)).performScrollTo().performClick()
+
+    assertEquals(listOf(Triple(0, CardField.Org, true)), chosen)
   }
 
   @Test

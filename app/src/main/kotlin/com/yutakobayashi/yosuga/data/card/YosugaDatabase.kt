@@ -24,7 +24,7 @@ import com.yutakobayashi.yosuga.data.folder.FolderImageHashEntity
     KeptSeparateEntity::class,
   ],
   // 1.0.0 までは、移行を書かない（ADR 0020）。表を変えたら版を上げ、DB を作り直す（[build] を参照）。
-  version = 1,
+  version = 2,
 )
 @TypeConverters(Converters::class)
 abstract class YosugaDatabase : RoomDatabase() {

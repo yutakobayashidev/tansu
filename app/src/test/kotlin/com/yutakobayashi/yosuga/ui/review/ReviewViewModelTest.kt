@@ -26,6 +26,8 @@ import com.yutakobayashi.yosuga.domain.AnalysisStatus
 import com.yutakobayashi.yosuga.domain.Attention
 import com.yutakobayashi.yosuga.domain.Candidate
 import com.yutakobayashi.yosuga.domain.Card
+import com.yutakobayashi.yosuga.domain.PropertyValue
+import com.yutakobayashi.yosuga.domain.CardField
 import com.yutakobayashi.yosuga.domain.CardDetails
 import com.yutakobayashi.yosuga.domain.ConfirmationResult
 import com.yutakobayashi.yosuga.domain.ContentHash
@@ -208,6 +210,44 @@ class ReviewViewModelTest {
     val reopened = viewModel()
 
     assertEquals(ReviewUiState.AlreadyCompleted(HASH), reopened.await { it !is ReviewUiState.Loading })
+  }
+
+  @Test
+  fun valueEditedByHandIsKeptWhenTheImageIsAnalyzedAgain() = runBlocking {
+    // ADR 0024: 手で直した値は、解析し直しても既定で残る。新しい読み取りと違う項目だけ、選び直せる。
+    folders.select(TREE)
+    val queue = queue()
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    viewModel(queue).also { it.await { state -> state is ReviewUiState.NotAnalyzed } }.run {
+      analyzeAndReview()
+      saveAndAwait()
+    }
+    val saved = cards.cards(HASH).single()
+    val edited = Card.of(saved.uid, saved.fn, saved.details.copy(org = PropertyValue.of("手で直した会社"), title = PropertyValue.of("手で直した役職")))
+    cards.editCard(edited)
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    queue.enqueue(DOCUMENT, AnalysisMode.Again)
+
+    val reopened = viewModel(queue)
+    val reviewing = reopened.await { it is ReviewUiState.Reviewing } as ReviewUiState.Reviewing
+    assertEquals(
+      listOf(
+        EditConflict(CardField.Org, listOf("手で直した会社"), listOfNotNull(saved.details.org?.value)),
+        EditConflict(CardField.Title, listOf("手で直した役職"), listOfNotNull(saved.details.title?.value)),
+      ),
+      reviewing.editConflicts.getValue(0),
+    )
+    // 役職だけ、新しい読み取りに替える。
+    reopened.chooseEdit(0, CardField.Title, useNewReading = true)
+    reopened.saveAndAwait()
+
+    val stored = cards.cards(HASH).single()
+    assertEquals(saved.uid, stored.uid)
+    assertEquals("手で直した会社", stored.details.org?.value)
+    assertEquals(saved.details.title, stored.details.title)
+    // 残した項目だけが、手で直した項目として残る。
+    val next = (Candidate.fromRaw(HASH, fn = stored.fn.value).confirm() as ConfirmationResult.Confirmed).card
+    assertEquals(setOf(CardField.Org), cards.editsToCarryOver(HASH, listOf(next)).getValue(next.uid).fields)
   }
 
   @Test

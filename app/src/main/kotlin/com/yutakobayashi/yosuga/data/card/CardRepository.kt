@@ -10,6 +10,9 @@ import com.yutakobayashi.yosuga.domain.Analysis
 import com.yutakobayashi.yosuga.domain.AnalysisProvenance
 import com.yutakobayashi.yosuga.domain.Candidate
 import com.yutakobayashi.yosuga.domain.Card
+import com.yutakobayashi.yosuga.domain.fieldsDifferingFrom
+import com.yutakobayashi.yosuga.domain.CardField
+import com.yutakobayashi.yosuga.domain.CardEdits
 import com.yutakobayashi.yosuga.domain.ContentHash
 import com.yutakobayashi.yosuga.domain.ImageProgress
 import com.yutakobayashi.yosuga.domain.SavedCard
@@ -246,6 +249,7 @@ class CardRepository(
     cards: List<Card>,
     merges: List<Card> = emptyList(),
     keptSeparate: List<Pair<Uid, Uid>> = emptyList(),
+    edited: Map<Uid, Set<CardField>> = emptyMap(),
   ): ReviewOutcome = write {
     val discarded = database.withTransaction {
       val reviewed = dao.candidates(sourceImage.value).size
@@ -268,9 +272,15 @@ class CardRepository(
         }
         val saved = cards.keepingUidsOf(previous)
         dao.insertCards(
-          saved.map { card ->
+          cards.zip(saved).map { (before, card) ->
             val uid = card.uid.toString()
-            card.toEntity(sourceImage, provenance, if (uid in createdAt) createdAt[uid] else savedAt)
+            // 手で直した値を残した項目は、手で直した項目として覚え続ける（ADR 0024）。
+            card.toEntity(
+              sourceImage,
+              provenance,
+              if (uid in createdAt) createdAt[uid] else savedAt,
+              edited[before.uid].orEmpty(),
+            )
           }
         )
         // 解析し直した名刺は、前の名刺の UID を引き継ぐことがある。「別人」の組も、保存した UID で覚える。
@@ -288,7 +298,9 @@ class CardRepository(
       for (merged in merges) {
         val existing = checkNotNull(dao.card(merged.uid.toString())) { "Card ${merged.uid} to merge into is missing" }
         // 由来は、残す名刺の名刺画像を解析したときのものを保つ。
-        dao.updateCard(merged.toEntity(ContentHash(existing.sourceImage), existing.provenance, existing.createdAt))
+        dao.updateCard(
+          merged.toEntity(ContentHash(existing.sourceImage), existing.provenance, existing.createdAt, existing.editedFieldSet())
+        )
         if (existing.sourceImage != sourceImage.value) {
           dao.insertMergedImages(listOf(CardMergedImageEntity(merged.uid.toString(), sourceImage.value)))
         }
@@ -391,10 +403,62 @@ class CardRepository(
       check(dao.deleteCardByUid(absorbed.toString()) == 1)
       // 同じ人を最初に保存した時刻として、古いほうを残す。
       val createdAt = listOfNotNull(survivor.createdAt, gone.createdAt).minOrNull()
-      dao.updateCard(merged.toEntity(ContentHash(survivor.sourceImage), survivor.provenance, createdAt))
+      dao.updateCard(
+        merged.toEntity(ContentHash(survivor.sourceImage), survivor.provenance, createdAt, survivor.editedFieldSet())
+      )
     }
     _revision.update { it + 1 }
   }
+
+  /** 保存済みの名刺 [uid]。無ければ `null`。 */
+  suspend fun card(uid: Uid): Card? = withContext(ioDispatcher) { dao.card(uid.toString())?.toDomain() }
+
+  /**
+   * 保存済みの名刺を、利用者が手で直した内容 [card] に書き換える（ADR 0024）。`UID` で名刺を選ぶ。
+   *
+   * 値が変わった項目を、手で直した項目として覚える。解析し直した結果を確認するときに、その値を残せる。
+   * 名刺が無ければ `false`。値が何も変わっていなければ、何もしない。
+   */
+  suspend fun editCard(card: Card): Boolean = write {
+    val changed =
+      database.withTransaction {
+        val stored = dao.card(card.uid.toString()) ?: return@withTransaction null
+        val fields = card.fieldsDifferingFrom(stored.toDomain())
+        if (fields.isNotEmpty()) {
+          dao.updateCard(
+            card.toEntity(
+              ContentHash(stored.sourceImage),
+              stored.provenance,
+              stored.createdAt,
+              stored.editedFieldSet() + fields,
+            )
+          )
+        }
+        fields
+      } ?: return@write false
+    if (changed.isNotEmpty()) _revision.update { it + 1 }
+    true
+  }
+
+  /**
+   * 解析し直した名刺 [cards] のうち、手で直した項目を持つ保存済みの名刺を引き継ぐものと、その名刺（ADR 0024）。
+   *
+   * キーは [cards] の中の `UID` である。引き継ぐ相手は、[completeReview] が `UID` を引き継ぐ相手と同じである。
+   */
+  suspend fun editsToCarryOver(sourceImage: ContentHash, cards: List<Card>): Map<Uid, CardEdits> =
+    withContext(ioDispatcher) {
+      database.withTransaction {
+        val rows = dao.cards(sourceImage.value)
+        val previous = rows.map { it.toDomain() }
+        val editedByUid = rows.associate { it.uid to it.editedFieldSet() }
+        val byUid = previous.associateBy { it.uid }
+        cards.zip(cards.keepingUidsOf(previous)).mapNotNull { (before, after) ->
+          val old = byUid[after.uid] ?: return@mapNotNull null
+          val fields = editedByUid[old.uid.toString()].orEmpty()
+          if (fields.isEmpty()) null else before.uid to CardEdits(old, fields)
+        }.toMap()
+      }
+    }
 
   /** 名刺 [uid] にまとめてつないだ名刺画像（ADR 0019）。つないだ順。 */
   suspend fun mergedImages(uid: Uid): List<SourceImage> = withContext(ioDispatcher) {

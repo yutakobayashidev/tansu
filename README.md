@@ -31,6 +31,9 @@ back to a person.
 - **Review before saving.** Nothing is saved until you confirm it. See what
   was read next to the photo, drop a wrong candidate, or keep several people
   from one photo.
+- **Fix what was misread.** Edit any field of a saved card, or analyze a photo
+  again at any time. Values you corrected by hand are kept when a photo is
+  analyzed again, unless you choose the new reading.
 - **Bring your own AI.** Use any OpenAI-compatible API with your own key, or
   sign in with ChatGPT and use your existing plan. One request per card, with
   no automatic retries.

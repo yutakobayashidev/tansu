@@ -6,6 +6,9 @@ import com.yutakobayashi.yosuga.domain.AnalysisProvenance
 import com.yutakobayashi.yosuga.domain.AnalysisStatus
 import com.yutakobayashi.yosuga.domain.Candidate
 import com.yutakobayashi.yosuga.domain.Card
+import com.yutakobayashi.yosuga.domain.withFieldsFrom
+import com.yutakobayashi.yosuga.domain.Uid
+import com.yutakobayashi.yosuga.domain.CardEdits
 import com.yutakobayashi.yosuga.domain.CardDetails
 import com.yutakobayashi.yosuga.domain.CardField
 import com.yutakobayashi.yosuga.domain.ConfirmationResult
@@ -302,6 +305,55 @@ class CardRepositoryTest {
 
     assertEquals(AnalysisStatus.AwaitingReview(listOf(candidate(hash, "佐藤 花子"))), repository.analysis(hash)!!.status)
     assertTrue(repository.file(repository.sourceImage(hash)!!).exists())
+  }
+
+  @Test
+  fun editingACardRemembersWhichFieldsWereChangedByHand() = runTest {
+    // ADR 0024
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    val saved = saveCards(hash, "山田 太郎").single()
+    val revision = repository.revision.value
+    val edited = Card.of(saved.uid, saved.fn, CardDetails.fromRaw(org = "株式会社サンプル商事"))
+
+    assertTrue(repository.editCard(edited))
+
+    assertEquals(edited, repository.card(saved.uid))
+    // 連絡先との同期（ADR 0018）が、変わったことを知る。
+    assertEquals(revision + 1, repository.revision.value)
+    val again = (candidate(hash, "山田 太郎").confirm() as ConfirmationResult.Confirmed).card
+    assertEquals(mapOf(again.uid to CardEdits(edited, setOf(CardField.Org))), repository.editsToCarryOver(hash, listOf(again)))
+
+    // 値が変わらない編集は、何もしない。
+    assertTrue(repository.editCard(edited))
+    assertEquals(revision + 1, repository.revision.value)
+    assertFalse(repository.editCard(Card.of(Uid.random(), saved.fn)))
+  }
+
+  @Test
+  fun fieldsKeptFromAnEditStayMarkedAfterAnalyzingAgain() = runTest {
+    // ADR 0024: 解析し直しても、手で直した値を残した項目は、手で直した項目として覚え続ける。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    val saved = saveCards(hash, "山田 太郎").single()
+    repository.editCard(Card.of(saved.uid, saved.fn, CardDetails.fromRaw(org = "株式会社サンプル商事", title = "部長")))
+    repository.startAnalysis(hash, again = true)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    val read = (candidate(hash, "山田 太郎").confirm() as ConfirmationResult.Confirmed).card
+    val previous = repository.editsToCarryOver(hash, listOf(read)).getValue(read.uid).previous
+    // 組織は手で直した値を残し、役職は新しい読み取り（空）に替える。
+    val kept = read.withFieldsFrom(previous, setOf(CardField.Org))
+
+    repository.completeReview(hash, listOf(kept), edited = mapOf(kept.uid to setOf(CardField.Org)))
+
+    val stored = repository.cards(hash).single()
+    assertEquals(saved.uid, stored.uid)
+    assertEquals("株式会社サンプル商事", stored.details.org?.value)
+    assertNull(stored.details.title)
+    val next = (candidate(hash, "山田 太郎").confirm() as ConfirmationResult.Confirmed).card
+    assertEquals(setOf(CardField.Org), repository.editsToCarryOver(hash, listOf(next)).getValue(next.uid).fields)
   }
 
   @Test
