@@ -71,6 +71,13 @@ Releases are signed APKs on GitHub Releases, updated on the device with
 [Obtainium](https://github.com/ImranR98/Obtainium)
 ([ADR 0020](docs/adr/0020-distribute-signed-apk-on-github-releases.md)).
 
+To check that an APK is ours:
+
+- Package name: `com.yutakobayashi.yosuga`
+- SHA-256 of the signing certificate:
+  `1C:9A:48:C6:8B:46:28:E4:97:EA:7E:18:22:0C:2F:90:11:27:4C:FC:C1:BB:B5:58:BF:4E:58:64:75:35:24:C5`
+- Provenance: `gh attestation verify yosuga-<version>.apk --repo yutakobayashidev/yosuga`
+
 To cut a release:
 
 1. Raise `yosuga.version` in `gradle.properties` and merge the pull request.
