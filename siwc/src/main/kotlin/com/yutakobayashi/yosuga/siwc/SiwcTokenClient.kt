@@ -3,6 +3,7 @@ package com.yutakobayashi.yosuga.siwc
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.UnknownHostException
 import java.net.URLEncoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -47,10 +48,21 @@ class SiwcTokenClient(
   private val endpoints: SiwcEndpoints = SiwcEndpoints.Default,
   private val timeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,
   private val diagnostics: SiwcNetworkDiagnostics = SiwcNetworkDiagnostics.Log,
+  /** 名前を解決できなかったあと、送り直すまでに待つ時間。テストでは待たずに済ませる。 */
+  private val unresolvedRetryMillis: List<Long> = UNRESOLVED_RETRY_MILLIS,
+  private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
 
-  fun exchangeCode(clientId: String, code: String, codeVerifier: String, redirectUri: String): TokenResult =
-    post(
+  /**
+   * 認可コードをトークンに交換する。
+   *
+   * 接続先の名前を解決できなかったときだけ、少し待って送り直す。承認中はブラウザが前面にあり、Android 15 以降は
+   * 裏にあるアプリの通信を止める。アプリを前面に戻した直後は、まだ名前を解決できないことがある。名前を解決
+   * できなければ、コードは相手に届いていないので、送り直しても 2 回使うことにはならない。応答を受け取れなかった
+   * 失敗（送ったあとの切断や時間切れ）は、送り直さない。
+   */
+  fun exchangeCode(clientId: String, code: String, codeVerifier: String, redirectUri: String): TokenResult {
+    val form =
       listOf(
         "grant_type" to "authorization_code",
         "client_id" to clientId,
@@ -59,7 +71,14 @@ class SiwcTokenClient(
         "redirect_uri" to redirectUri,
         "resource" to Siwc.RESOURCE,
       )
-    )
+    for (wait in unresolvedRetryMillis) {
+      var unresolved = false
+      val result = post(form) { unresolved = true }
+      if (!unresolved) return result
+      sleep(wait)
+    }
+    return post(form)
+  }
 
   fun refresh(clientId: String, refreshToken: String): TokenResult =
     post(
@@ -71,7 +90,8 @@ class SiwcTokenClient(
       )
     )
 
-  private fun post(form: List<Pair<String, String>>): TokenResult {
+  /** [onUnresolved] は、接続先の名前を解決できずに失敗したときに呼ぶ。 */
+  private fun post(form: List<Pair<String, String>>, onUnresolved: () -> Unit = {}): TokenResult {
     val body =
       form.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }.toByteArray(Charsets.UTF_8)
     val connection =
@@ -104,6 +124,7 @@ class SiwcTokenClient(
       }
     } catch (e: IOException) {
       diagnostics.failed(TOKEN_REQUEST, e)
+      if (e is UnknownHostException) onUnresolved()
       TokenResult.NetworkError
     } finally {
       connection.disconnect()
@@ -112,6 +133,9 @@ class SiwcTokenClient(
 
   companion object {
     const val DEFAULT_TIMEOUT_MILLIS = 15_000
+
+    /** 名前を解決できなかったあとに待つ時間。合わせて 7.5 秒。前面に戻ってから通信が戻るまでの間を埋める。 */
+    val UNRESOLVED_RETRY_MILLIS: List<Long> = listOf(500, 1_000, 2_000, 4_000)
     private const val TOKEN_REQUEST = "token request"
 
     private val json = Json { ignoreUnknownKeys = true }
