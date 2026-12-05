@@ -59,7 +59,7 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
           restore-keys: |
             gradle-${{ runner.os }}-
-      - run: nix develop --command android-dev gradle "-Ptansu.siwc=$SIWC" assembleDebug testDebugUnitTest lintDebug
+      - run: nix develop --command android-dev gradle "-Ptansu.siwc=$SIWC" assembleDebug assembleRelease testDebugUnitTest lintDebug
       - name: Check that the APK contains SIWC classes only when the flag is on
         run: |
           # apkanalyzer が失敗したら、ここでステップを止める。

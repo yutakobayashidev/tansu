@@ -34,3 +34,4 @@
 | [0017](0017-record-analysis-provenance-for-regeneration.md) | Accepted | 解析の由来（モデル名・指示文とスキーマの識別子・時刻）を解析と名刺に記録する。解析し直した名刺の `UID` は、氏名の一致に加え、対応が 1 通りに決まるときも引き継ぐ。一括で作り直す機能は作らない |
 | [0018](0018-sync-cards-to-contacts-for-carddav.md) | Accepted | 名刺を DAVx⁵ のアドレス帳のアカウントに連絡先として書き込み、CardDAV との同期は DAVx⁵ に任せる。一方向で、連絡先側の編集は上書きしない。前提は実験 0002 で確かめた |
 | [0019](0019-detect-and-merge-duplicate-cards.md) | Accepted | 同じ人の名刺を、メール・携帯番号・氏名（旧字体を寄せる）の一致で見つけ、利用者の判断でまとめる。先に保存した名刺の `UID` を残し、所属は選んだ側、連絡先は両方、名刺の画像は両方を残す。自動ではまとめない |
+| [0020](0020-distribute-signed-apk-on-github-releases.md) | Accepted | 署名した APK を GitHub Releases に置き、更新は Obtainium に任せる。`v*` のタグで CI がビルドし、承認の要る Environment の鍵で `apksigner` だけが署名する。版は `tansu.version` の 1 か所で決める |

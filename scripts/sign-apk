@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# 未署名の APK に署名し、署名した証明書が期待どおりかを確かめる（ADR 0020）。
+# `nix develop` の中で実行する。鍵は環境変数で渡す:
+#   KEYSTORE           キーストア（PKCS #12）のパス
+#   KEYSTORE_PASSWORD  キーストアのパスワード
+#   KEY_ALIAS          鍵の別名
+#   CERT_SHA256        署名証明書の SHA-256（16 進。コロンと大文字小文字は問わない）
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: sign-apk UNSIGNED_APK SIGNED_APK" >&2
+  exit 2
+fi
+unsigned=$1
+signed=$2
+: "${KEYSTORE:?}" "${KEYSTORE_PASSWORD:?}" "${KEY_ALIAS:?}" "${CERT_SHA256:?}" "${ANDROID_HOME:?}"
+
+tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
+
+# apksigner は、署名の前に zipalign 済みであることを求める。AGP の出力は済んでいるので、確かめるだけにする。
+"$tools/zipalign" -c -P 16 4 "$unsigned"
+
+"$tools/apksigner" sign \
+  --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+  --out "$signed" "$unsigned"
+rm -f "$signed.idsig"
+
+normalize() { tr -d ':[:space:]' <<<"$1" | tr '[:upper:]' '[:lower:]'; }
+certs=$("$tools/apksigner" verify --print-certs "$signed")
+actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$certs")
+if [ "$(normalize "$actual")" != "$(normalize "$CERT_SHA256")" ]; then
+  echo "The APK is signed by $actual, not by the expected certificate" >&2
+  rm -f "$signed"
+  exit 1
+fi
+echo "Signed $signed with certificate $actual"
