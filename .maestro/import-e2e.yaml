@@ -4,7 +4,7 @@
 # .maestro/setup-folder-grid.sh を実行してから流す。解析には card-c.jpg を使う。
 # 実機では、OpenAI 互換 API の接続先を -e で渡す。解析は実際に HTTP で送る。
 #   ANDROID_DEV_DEVICE=SERIAL android-dev test --test-output-dir captures/import-e2e \
-#     -e APP_ID=com.yutakobayashi.tansu \
+#     -e APP_ID=com.yutakobayashi.yosuga \
 #     -e BASE_URL=https://api.openai.com/v1 -e MODEL=MODEL_ID -e API_KEY="$OPENAI_API_KEY" \
 #     .maestro/import-e2e.yaml
 # BASE_URL を渡したときだけ、設定画面で 3 項目を入力して接続を確認する。
@@ -49,7 +49,7 @@ appId: ${APP_ID}
 # 2. フォルダ選択
 - tapOn: フォルダを選ぶ
 - tapOn: Pictures
-- tapOn: tansu-e2e
+- tapOn: yosuga-e2e
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 - extendedWaitUntil:
@@ -61,7 +61,7 @@ appId: ${APP_ID}
     when:
       true: ${typeof FAKE_ANALYSIS !== 'undefined' && FAKE_ANALYSIS == 'true'}
     commands:
-      - openLink: tansu-debug://fake-analysis?fixture=three-people
+      - openLink: yosuga-debug://fake-analysis?fixture=three-people
       - extendedWaitUntil:
           visible: "card-c.jpg、未処理"
           timeout: 10000
@@ -88,7 +88,7 @@ appId: ${APP_ID}
 - tapOn: 書き出し
 - tapOn: vCard（.vcf）
 - extendedWaitUntil:
-    visible: "tansu.vcf"
+    visible: "yosuga.vcf"
     timeout: 10000
 - takeScreenshot: 03-share-sheet
 - back

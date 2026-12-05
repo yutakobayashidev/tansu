@@ -3,7 +3,7 @@
 # 併記の無い候補には「別表記」の行を出さない。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/alternate-name.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/alternate-name.yaml
 # 解析は debug ビルド専用の deep link で偽のクライアントに差し替え、HTTP を送らない。
 appId: ${APP_ID}
 ---
@@ -11,14 +11,14 @@ appId: ${APP_ID}
     clearState: true
 - tapOn: フォルダを選ぶ
 - tapOn: Pictures
-- tapOn: tansu-e2e
+- tapOn: yosuga-e2e
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 - extendedWaitUntil:
     visible: "card-a.jpg、未処理"
     timeout: 10000
 # 併記の無い名刺（3 人）では「別表記」を出さない。
-- openLink: tansu-debug://fake-analysis?fixture=three-people
+- openLink: yosuga-debug://fake-analysis?fixture=three-people
 - extendedWaitUntil:
     visible: "card-c.jpg、未処理"
     timeout: 10000
@@ -32,7 +32,7 @@ appId: ${APP_ID}
 # 保存せずに戻る。読み取り結果は確認待ちとして残る。
 - back
 # 併記のある名刺では、氏名の直後に「別表記」を出す。
-- openLink: tansu-debug://fake-analysis?fixture=alternate-script
+- openLink: yosuga-debug://fake-analysis?fixture=alternate-script
 - extendedWaitUntil:
     visible: "card-a.jpg、未処理"
     timeout: 10000

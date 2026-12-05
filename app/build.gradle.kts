@@ -8,23 +8,23 @@ plugins {
 
 val updateGoldens = providers.gradleProperty("updateGoldens").isPresent
 
-// ADR 0006: SIWC は `tansu.siwc=true` のときだけ組み込む。既定値は gradle.properties に置く。
-val siwcEnabled = providers.gradleProperty("tansu.siwc").map(String::toBoolean).getOrElse(false)
+// ADR 0006: SIWC は `yosuga.siwc=true` のときだけ組み込む。既定値は gradle.properties に置く。
+val siwcEnabled = providers.gradleProperty("yosuga.siwc").map(String::toBoolean).getOrElse(false)
 val siwcSourceSet = if (siwcEnabled) "siwcEnabled" else "siwcDisabled"
 
-// ADR 0020: 版は gradle.properties の `tansu.version`（x.y.z）だけで決める。versionCode はそこから作るので、
+// ADR 0020: 版は gradle.properties の `yosuga.version`（x.y.z）だけで決める。versionCode はそこから作るので、
 // 版を上げれば必ず増える。リリースのタグは `v` を付けた同じ値にする。
-val appVersion = providers.gradleProperty("tansu.version").get()
+val appVersion = providers.gradleProperty("yosuga.version").get()
 val appVersionCode =
   Regex("""(\d+)\.(\d{1,2})\.(\d{1,2})""").matchEntire(appVersion)?.destructured?.let { (major, minor, patch) ->
     major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()
-  } ?: error("tansu.version must be x.y.z with minor and patch below 100, but was $appVersion")
+  } ?: error("yosuga.version must be x.y.z with minor and patch below 100, but was $appVersion")
 
 android {
-  namespace = "com.yutakobayashi.tansu"
+  namespace = "com.yutakobayashi.yosuga"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.yutakobayashi.tansu"
+    applicationId = "com.yutakobayashi.yosuga"
     minSdk = 26
     targetSdk = 36
     versionCode = appVersionCode
@@ -62,12 +62,12 @@ android {
       val goldenDir = layout.projectDirectory.dir("src/test/golden")
       test.inputs.dir(goldenDir).withPropertyName("goldens").withPathSensitivity(PathSensitivity.RELATIVE)
       test.inputs.property("updateGoldens", updateGoldens)
-      test.systemProperty("tansu.golden.dir", goldenDir.asFile.absolutePath)
+      test.systemProperty("yosuga.golden.dir", goldenDir.asFile.absolutePath)
       test.systemProperty(
-        "tansu.golden.actualDir",
+        "yosuga.golden.actualDir",
         layout.buildDirectory.dir("golden-actual/${test.name}").get().asFile.absolutePath,
       )
-      test.systemProperty("tansu.golden.update", updateGoldens.toString())
+      test.systemProperty("yosuga.golden.update", updateGoldens.toString())
     }
   }
 

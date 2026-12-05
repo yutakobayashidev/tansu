@@ -7,7 +7,7 @@ physical device. First-time setup is in the [README](../README.md).
 
 ```bash
 android-dev gradle testDebugUnitTest lintDebug
-android-dev gradle -Ptansu.siwc=false testDebugUnitTest lintDebug
+android-dev gradle -Pyosuga.siwc=false testDebugUnitTest lintDebug
 ```
 
 CI runs both builds, including the Compose screen tests.
@@ -65,7 +65,7 @@ Maestro flows:
 
    ```bash
    adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
-   android-dev test -e APP_ID=com.yutakobayashi.tansu -e READY_TEXT=tansu \
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga -e READY_TEXT=yosuga \
      .maestro/smoke.yaml
    ```
 
@@ -75,29 +75,29 @@ Maestro flows:
 
    ```bash
    .maestro/setup-folder-grid.sh emulator-5554
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/folder-grid.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/folder-grid.yaml
    ```
 
    The export flow uses the same setup. It saves one card through the debug
    seed link, exports it as vCard and CSV, and checks that the share sheet
-   opens with `tansu.vcf` / `tansu.csv`:
+   opens with `yosuga.vcf` / `yosuga.csv`:
 
    ```bash
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/export-share.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/export-share.yaml
    ```
 
    The image detail flows use the same setup. The first one saves cards,
    opens the image detail, shares the copied image, then shares and deletes
    the only card of `card-b.jpg` (AC26: the copy and its shared copy are
    deleted, the original stays in the folder). Afterwards
-   `adb -s emulator-5554 shell run-as com.yutakobayashi.tansu ls cache/exports/images`
+   `adb -s emulator-5554 shell run-as com.yutakobayashi.yosuga ls cache/exports/images`
    lists only the shared copy of `card-c.jpg`. Then remove an original from the folder and check that the saved
    copy still opens from 「保存済み」 (AC21):
 
    ```bash
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/image-detail.yaml
-   adb -s emulator-5554 shell rm /sdcard/Pictures/tansu-e2e/card-c.jpg
-   android-dev test -e APP_ID=com.yutakobayashi.tansu \
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/image-detail.yaml
+   adb -s emulator-5554 shell rm /sdcard/Pictures/yosuga-e2e/card-c.jpg
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga \
      .maestro/image-detail-original-removed.yaml
    ```
 
@@ -108,8 +108,8 @@ Maestro flows:
 
    ```bash
    .maestro/setup-folder-grid.sh emulator-5554
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/delete-image.yaml
-   adb -s emulator-5554 shell ls /sdcard/Pictures/tansu-e2e
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/delete-image.yaml
+   adb -s emulator-5554 shell ls /sdcard/Pictures/yosuga-e2e
    ```
 
    The alternate name flow (ADR 0008) uses the same setup. It checks that a
@@ -119,7 +119,7 @@ Maestro flows:
    detail:
 
    ```bash
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/alternate-name.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/alternate-name.yaml
    ```
 
    The failure guidance flow (AC25, #62) uses the same setup. The debug link
@@ -130,7 +130,7 @@ Maestro flows:
    their guidance and an 「設定を開く」 button:
 
    ```bash
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/siwc-failure-guidance.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/siwc-failure-guidance.yaml
    ```
 
    The capture flow (ADR 0014) uses the same setup and needs an AVD with
@@ -142,7 +142,7 @@ Maestro flows:
    screen itself is checked on a physical device:
 
    ```bash
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/capture.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/capture.yaml
    ```
 
    The QR flow (ADR 0013) has its own setup, which pushes one fictional card
@@ -155,7 +155,7 @@ Maestro flows:
 
    ```bash
    .maestro/setup-qr.sh emulator-5554
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/qr-overlay.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/qr-overlay.yaml
    ```
 
    The two-sided flow (ADR 0014) pushes a fictional card as `front.jpg` and
@@ -166,7 +166,7 @@ Maestro flows:
 
    ```bash
    .maestro/setup-two-sided.sh emulator-5554
-   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/two-sided.yaml
+   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/two-sided.yaml
    ```
 
    The import flow (AC14, AC19) runs the whole path in one flow: API key
@@ -182,7 +182,7 @@ Maestro flows:
    ```bash
    .maestro/setup-folder-grid.sh SERIAL
    ANDROID_DEV_DEVICE=SERIAL android-dev test --test-output-dir captures/import-e2e \
-     -e APP_ID=com.yutakobayashi.tansu \
+     -e APP_ID=com.yutakobayashi.yosuga \
      -e BASE_URL=https://api.openai.com/v1 -e MODEL=MODEL_ID -e API_KEY="$OPENAI_API_KEY" \
      .maestro/import-e2e.yaml
    adb -s SERIAL shell wm size reset && adb -s SERIAL shell wm density reset
@@ -242,7 +242,7 @@ expected results (E2–E5).
    adb -s emulator-5554 shell pm grant at.bitfire.davdroid android.permission.WRITE_CONTACTS
    ```
 
-3. In tansu, save a few cards (for example with `.maestro/image-detail.yaml`),
+3. In yosuga, save a few cards (for example with `.maestro/image-detail.yaml`),
    open settings, choose the address book under 「連絡先との同期」, and wait
    about a minute. Each saved card appears on the server as `<card UID>.vcf`
    with the same `UID`:
@@ -256,14 +256,14 @@ expected results (E2–E5).
 
 4. Edit one vCard on the server (add a `NOTE` line), delete
    `.Radicale.cache` in the collection, sync in DAVx⁵, and press 「今すぐ同期」
-   in tansu. The card is reported as edited in contacts and is not overwritten.
+   in yosuga. The card is reported as edited in contacts and is not overwritten.
 
 `AndroidContactsAccessTest` checks the Contacts Provider round trip on its own,
 without DAVx⁵:
 
 ```bash
 android-dev gradle :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.yutakobayashi.tansu.data.contacts.AndroidContactsAccessTest
+  -Pandroid.testInstrumentationRunnerArguments.class=com.yutakobayashi.yosuga.data.contacts.AndroidContactsAccessTest
 ```
 
 ## Physical device
@@ -281,7 +281,7 @@ test ChatGPT account:
 ```bash
 adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s SERIAL shell am start -n \
-  com.yutakobayashi.tansu/com.yutakobayashi.tansu.siwc.debug.SiwcDebugActivity
+  com.yutakobayashi.yosuga/com.yutakobayashi.yosuga.siwc.debug.SiwcDebugActivity
 ```
 
 Approving the ChatGPT consent screen needs a person; everything else (install,

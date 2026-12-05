@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- `tansu.siwc=true` のビルドだけに入る文言。フラグ無効のビルドには SIWC の文言を入れない（ADR 0001・0006）。 -->
+<!-- `yosuga.siwc=true` のビルドだけに入る文言。フラグ無効のビルドには SIWC の文言を入れない（ADR 0001・0006）。 -->
 <resources>
     <string name="siwc_auth_method_label">ChatGPT でサインイン</string>
     <string name="siwc_settings_required_body">解析には、ChatGPT でのサインインが必要です。設定画面でサインインすると解析できるようになります。</string>
@@ -23,7 +23,7 @@
     <string name="siwc_using_plan">ChatGPT のプランを使用中</string>
 
     <string name="siwc_plan_welcome_title">ChatGPT のプランを使用しています</string>
-    <string name="siwc_plan_welcome_body">tansu での名刺の解析には、ChatGPT のプランの利用枠を使います。使用量は ChatGPT の設定で確認・管理できます。</string>
+    <string name="siwc_plan_welcome_body">yosuga での名刺の解析には、ChatGPT のプランの利用枠を使います。使用量は ChatGPT の設定で確認・管理できます。</string>
     <string name="siwc_plan_welcome_ok">OK</string>
 
     <string name="siwc_model_label">モデル</string>
@@ -35,7 +35,7 @@
     <string name="siwc_model_reload">一覧を再取得</string>
 
     <string name="siwc_consent_title">ChatGPT でサインインする前に</string>
-    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは tansu に渡りません。tansu が受け取るのは名前やメールアドレスなどの基本情報で、ChatGPT の会話は受け取りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用枠はほかのアプリと共有で、上限に達すると、上限が戻るまで解析できません。使用量は ChatGPT の設定で確認・制限できます。\n\nサインアウトすると、ChatGPT 側の接続を解除し、端末に保存したトークンを消します。</string>
+    <string name="siwc_consent_body">サインインはブラウザで行い、パスワードは yosuga に渡りません。yosuga が受け取るのは名前やメールアドレスなどの基本情報で、ChatGPT の会話は受け取りません。\n\nサインインすると、解析する名刺画像は OpenAI に送られます。解析には、ChatGPT のプランの利用枠を使います。利用枠はほかのアプリと共有で、上限に達すると、上限が戻るまで解析できません。使用量は ChatGPT の設定で確認・制限できます。\n\nサインアウトすると、ChatGPT 側の接続を解除し、端末に保存したトークンを消します。</string>
     <string name="siwc_consent_accept">同意してサインイン</string>
     <string name="siwc_consent_cancel">キャンセル</string>
 

@@ -1,4 +1,4 @@
-# tansu
+# yosuga
 
 A minimal Android app that turns business-card photos in a folder into vCard/CSV, using ChatGPT plan sign-in or an OpenAI-compatible API.
 
@@ -51,14 +51,14 @@ The pinned SDK is API 36 with Build Tools 36.0.0. The app uses
 ## Sign in with ChatGPT
 
 SIWC lives in the `siwc/` module, and `app` depends on it only when the Gradle
-property `tansu.siwc` is `true`
+property `yosuga.siwc` is `true`
 ([ADR 0006](docs/adr/0006-siwc-feature-flag-via-gradle-property.md)). It is on
 by default ([ADR 0009](docs/adr/0009-enable-siwc-by-default.md)). A build with
-`-Ptansu.siwc=false` contains no SIWC code, screens or strings, for example to
+`-Pyosuga.siwc=false` contains no SIWC code, screens or strings, for example to
 ship BYO only if the SIWC terms change. CI builds both ways:
 
 ```bash
-android-dev gradle -Ptansu.siwc=false assembleDebug testDebugUnitTest lintDebug
+android-dev gradle -Pyosuga.siwc=false assembleDebug testDebugUnitTest lintDebug
 ```
 
 With the flag on, the settings screen lets the user choose the auth method,
@@ -73,13 +73,13 @@ Releases are signed APKs on GitHub Releases, updated on the device with
 
 To cut a release:
 
-1. Raise `tansu.version` in `gradle.properties` and merge the pull request.
+1. Raise `yosuga.version` in `gradle.properties` and merge the pull request.
 2. Tag that commit on `main` with `v` + the version and push the tag:
    `git tag v0.1.0 && git push origin v0.1.0`.
 3. Approve the `sign` job of the Release workflow run.
 
 The workflow builds without the key, signs with `scripts/sign-apk` in the
-`release` environment, attests the APK and publishes `tansu-<version>.apk`.
+`release` environment, attests the APK and publishes `yosuga-<version>.apk`.
 A tag cannot be moved or deleted, so a failed release needs a new version.
 
 The `release` environment holds the key:
@@ -96,18 +96,18 @@ and its password in a password manager. Losing it means no further updates to
 installed copies.
 
 ```bash
-keytool -genkeypair -keystore tansu-release.p12 -storetype PKCS12 \
-  -alias tansu -keyalg RSA -keysize 4096 -validity 10000 \
-  -dname "CN=tansu"
-keytool -list -v -keystore tansu-release.p12 -alias tansu | grep SHA256
+keytool -genkeypair -keystore yosuga-release.p12 -storetype PKCS12 \
+  -alias yosuga -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=yosuga"
+keytool -list -v -keystore yosuga-release.p12 -alias yosuga | grep SHA256
 ```
 
 To sign a local build with the same checks:
 
 ```bash
 android-dev gradle assembleRelease
-KEYSTORE=... KEYSTORE_PASSWORD=... KEY_ALIAS=tansu CERT_SHA256=... \
-  scripts/sign-apk app/build/outputs/apk/release/app-release-unsigned.apk tansu.apk
+KEYSTORE=... KEYSTORE_PASSWORD=... KEY_ALIAS=yosuga CERT_SHA256=... \
+  scripts/sign-apk app/build/outputs/apk/release/app-release-unsigned.apk yosuga.apk
 ```
 
 ## Testing
@@ -122,7 +122,7 @@ app/                  Android application module
   src/main/           production sources and resources
   src/test/           JVM unit tests
   src/androidTest/    instrumented tests
-  src/siwcEnabled/    SIWC wiring and settings UI, only with -Ptansu.siwc=true
+  src/siwcEnabled/    SIWC wiring and settings UI, only with -Pyosuga.siwc=true
   src/siwcDisabled/   wiring compiled otherwise
 analysis-core/        analysis client interface, shared prompt and schema (ADR 0007)
 siwc/                 Sign in with ChatGPT module (ADR 0006)

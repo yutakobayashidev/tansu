@@ -17,7 +17,7 @@
 配る経路ごとの条件を、公式の文書で確かめた（2026-12-05）。
 
 - Google Play: 2023-11-13 より後に作った個人のデベロッパー アカウントは、12 人以上のテスターによる 14 日間のクローズドテストを終えるまで、製品版を出せない。連絡先の権限は Issue #114 の対応が要る
-- F-Droid（公式リポジトリ）: Inclusion Policy は、Google Play 開発者サービスのような自由ソフトウェアでない依存を禁じる。tansu は ML Kit のドキュメントスキャナとバーコード（ADR 0013・0014）に依存しているので、そのままでは載らない
+- F-Droid（公式リポジトリ）: Inclusion Policy は、Google Play 開発者サービスのような自由ソフトウェアでない依存を禁じる。yosuga は ML Kit のドキュメントスキャナとバーコード（ADR 0013・0014）に依存しているので、そのままでは載らない
 - GitHub Releases: 審査は無い。要るのは署名鍵と、リリースを作る CI である。Obtainium は GitHub Releases を更新元にでき、端末のバージョン名とタグを比べて更新を見つける。APK が 1 個なら、裏で更新できる
 - Android のデベロッパー確認: 登録していないパッケージは、認定された端末に入れるときに利用者の追加の設定（advanced flow）が要る。2026-09-30 にブラジル・インドネシア・シンガポール・タイで始まった。無料の限定配布アカウントでパッケージ名と鍵の指紋を登録すれば、50 台までは従来どおり入れられる
 
@@ -44,10 +44,10 @@
 
 ### 版
 
-- 版は `gradle.properties` の `tansu.version`（`x.y.z`）だけで決める。`versionName` はその値、`versionCode` は `x * 10000 + y * 100 + z` とする。版を上げれば `versionCode` も増える
+- 版は `gradle.properties` の `yosuga.version`（`x.y.z`）だけで決める。`versionName` はその値、`versionCode` は `x * 10000 + y * 100 + z` とする。版を上げれば `versionCode` も増える
 - リリースのタグは `v` を付けた同じ値（`v0.1.0`）とする。Obtainium は先頭の `v` を無視して `versionName` と比べる
 - 先行版のチャネルは作らない。`0.y.z` の間は、すべての版を開発中の版として扱う（SemVer 2.0.0 の 4 節）。安定版と先行版を分ける必要が出たら、`v0.2.0-alpha.1` のようなタグを GitHub の pre-release として出す形を足す。Obtainium は、pre-release を含めるかをアプリごとに選べる
-- 1 つのリリースに置く APK は 1 個（`tansu-x.y.z.apk`）とする。SIWC を外したビルド（ADR 0006）は置かない
+- 1 つのリリースに置く APK は 1 個（`yosuga-x.y.z.apk`）とする。SIWC を外したビルド（ADR 0006）は置かない
 
 ### リリースの CI
 

@@ -2,7 +2,7 @@
 # AC1: フォルダ指定後、画像が更新日時降順で並び、保存済みにバッジが付く。
 #
 # debug ビルドで、.maestro/setup-folder-grid.sh を実行してから流す。
-#   android-dev test -e APP_ID=com.yutakobayashi.tansu .maestro/folder-grid.yaml
+#   android-dev test -e APP_ID=com.yutakobayashi.yosuga .maestro/folder-grid.yaml
 # 画像の更新日時は card-c > card-b > card-a。3 枚が 1 行に並ぶ画面幅を前提にする。フォルダ選択は DocumentsUI（英語ロケール）を操作する。
 appId: ${APP_ID}
 ---
@@ -10,7 +10,7 @@ appId: ${APP_ID}
     clearState: true
 - tapOn: フォルダを選ぶ
 - tapOn: Pictures
-- tapOn: tansu-e2e
+- tapOn: yosuga-e2e
 - tapOn: USE THIS FOLDER
 - tapOn: ALLOW
 - extendedWaitUntil:
@@ -28,8 +28,8 @@ appId: ${APP_ID}
 - assertVisible: "card-b.jpg、未処理"
 - assertVisible: "card-c.jpg、未処理"
 # 解析クライアントを通さずに状態を作る（debug ビルド専用の deep link）。
-- openLink: tansu-debug://seed?name=card-b.jpg&state=completed
-- openLink: tansu-debug://seed?name=card-c.jpg&state=awaiting
+- openLink: yosuga-debug://seed?name=card-b.jpg&state=completed
+- openLink: yosuga-debug://seed?name=card-c.jpg&state=awaiting
 - launchApp
 - extendedWaitUntil:
     visible: "card-b.jpg、完了"

@@ -80,7 +80,7 @@ PY
 ```
 https://auth.openai.com/api/accounts/authorize
   ?client_id=dynamic_agent_client
-  &agent_name_hint=tansu
+  &agent_name_hint=yosuga
   &ext_agent_host_id=<host>
   &response_type=code
   &redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback
@@ -254,7 +254,7 @@ E2 のリクエストに手順書のスキーマを `text.format`（`strict: tru
 | E3 | `gpt-5.6-luna` | 1,972（1,802） | 338（223） | 2,310 |
 | 本番と同じ要求本文（PR #52 のゴールデン） | `gpt-6.2-sol` | 2,145（1,806） | 281（132） | 2,426 |
 
-- 1 回の解析はおよそ 2,000〜2,500 トークンで、入力の 8 割以上が画像である。名刺の枚数が増えると出力が、画像が大きいと入力が増える。tansu は長辺 2048px まで縮小せずに送るので（`AnalysisDefaults`）、1600px より大きい画像では入力がこれより増える
+- 1 回の解析はおよそ 2,000〜2,500 トークンで、入力の 8 割以上が画像である。名刺の枚数が増えると出力が、画像が大きいと入力が増える。yosuga は長辺 2048px まで縮小せずに送るので（`AnalysisDefaults`）、1600px より大きい画像では入力がこれより増える
 - プランの利用枠の何 % に当たるかは測れない。アプリから利用量を読む公式の手段が無い（openai/codex#54219）。ChatGPT の Settings → Usage の表示（週あたりの割合）で 1 回分の差を読み取れるかは確かめていない。利用者には、ChatGPT の使用量の設定で確認するよう案内する（#63 の「使用量を管理」）
 - 同意画面と上限時の案内の文言は、この結果を受けて変える必要はない。具体的な回数や割合は書かず、「利用枠はほかのアプリと共有」「使用量は ChatGPT の設定で確認・制限できる」とだけ書く（ADR 0009）
 

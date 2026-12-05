@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-  namespace = "com.yutakobayashi.tansu.analysis"
+  namespace = "com.yutakobayashi.yosuga.analysis"
   compileSdk = 36
   defaultConfig {
     minSdk = 26

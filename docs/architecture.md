@@ -1,6 +1,6 @@
 # Architecture
 
-tansu turns photos of business cards into contacts. It reads the images in a
+yosuga turns photos of business cards into contacts. It reads the images in a
 folder the user chose, sends each one to a language model, lets the user review
 what the model read, and saves the confirmed cards. Saved cards can be exported
 as vCard 4.0 or CSV and written to the device's contacts.
@@ -11,7 +11,7 @@ defined in [GLOSSARY.md](../GLOSSARY.md).
 
 ## What the app talks to
 
-Everything runs on the device. There is no tansu server: the only network
+Everything runs on the device. There is no yosuga server: the only network
 traffic is the analysis request to the model provider the user configured, and
 the sign-in to ChatGPT when that method is chosen.
 
@@ -19,7 +19,7 @@ the sign-in to ChatGPT when that method is chosen.
 flowchart LR
   user([User])
   subgraph device[Android device]
-    tansu[tansu]
+    yosuga[yosuga]
     folder[(Folder chosen via SAF)]
     scanner[ML Kit document scanner<br/>and barcode scanner]
     contacts[(Contacts provider)]
@@ -30,13 +30,13 @@ flowchart LR
   chatgpt[ChatGPT<br/>sign-in and Responses API]
   carddav[(CardDAV server)]
 
-  user --> tansu
-  tansu <-->|read images, save captures| folder
-  tansu -->|capture, read QR codes| scanner
-  tansu -->|one request per analysis| byo
-  tansu -->|one request per analysis| chatgpt
-  tansu -->|write cards as contacts| contacts
-  tansu -->|vCard, CSV, images| share
+  user --> yosuga
+  yosuga <-->|read images, save captures| folder
+  yosuga -->|capture, read QR codes| scanner
+  yosuga -->|one request per analysis| byo
+  yosuga -->|one request per analysis| chatgpt
+  yosuga -->|write cards as contacts| contacts
+  yosuga -->|vCard, CSV, images| share
   contacts --- davx
   davx <--> carddav
 ```
@@ -53,7 +53,7 @@ flowchart LR
 ## Modules
 
 The build has three Gradle modules. `app` depends on `siwc` only when the
-Gradle property `tansu.siwc` is `true`; a build with the flag off contains no
+Gradle property `yosuga.siwc` is `true`; a build with the flag off contains no
 SIWC code, screens or strings (ADR 0006).
 
 ```mermaid
@@ -63,7 +63,7 @@ flowchart TD
   core[analysis-core<br/>AnalysisClient, AuthMethod,<br/>prompt and schema]
 
   app --> core
-  app -.->|only with tansu.siwc=true| siwc
+  app -.->|only with yosuga.siwc=true| siwc
   siwc --> core
 ```
 
@@ -118,7 +118,7 @@ flowchart TD
 ```
 
 There is no dependency injection framework. `AppContainer` in
-`TansuApplication.kt` builds each shared object lazily, once per process, and
+`YosugaApplication.kt` builds each shared object lazily, once per process, and
 ViewModels take what they need from it. Navigation uses Navigation 3; the
 destinations are the `NavKey`s in `NavigationKeys.kt`: `Home`, `Review`,
 `SavedImages`, `ImageDetail`, `Duplicates` and `Settings`.
@@ -360,4 +360,4 @@ How to run each kind of test is in [testing.md](testing.md).
 The Android SDK, JDK and tools come from the Nix dev shell (`flake.nix`).
 Releases are signed APKs on GitHub Releases, built by
 `.github/workflows/release.yml` from a `v*` tag; the app version is the single
-property `tansu.version` (ADR 0020, and "Releasing" in the README).
+property `yosuga.version` (ADR 0020, and "Releasing" in the README).

@@ -10,7 +10,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="tansu-debug" android:host="seed" />
+                <data android:scheme="yosuga-debug" android:host="seed" />
             </intent-filter>
         </activity>
         <activity
@@ -20,7 +20,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="tansu-debug" android:host="fake-analysis" />
+                <data android:scheme="yosuga-debug" android:host="fake-analysis" />
             </intent-filter>
         </activity>
     </application>
