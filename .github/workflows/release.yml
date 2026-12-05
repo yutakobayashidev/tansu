@@ -43,9 +43,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          badging=$(nix develop --command sh -c '"$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump badging "$1"' sh "$apk")
-          name=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" <<<"$badging")
-          code=$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<<"$badging")
+          name=$(nix develop --command apkanalyzer manifest version-name "$apk")
+          code=$(nix develop --command apkanalyzer manifest version-code "$apk")
           echo "versionName=$name versionCode=$code tag=$TAG"
           if [ "v$name" != "$TAG" ]; then
             echo "::error::The tag is $TAG but tansu.version in gradle.properties is $name"
