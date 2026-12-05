@@ -146,6 +146,28 @@ different image and is analyzed again. Recognizing that two images show the
 same person is the job of duplicate detection, which compares what was read
 from the cards, not the pictures (ADR 0019).
 
+### Two ways in
+
+The scanner is the way yosuga is meant to be used. The folder is where the
+photos live, and it doubles as a second way in for photos that already exist.
+The two share everything after the image is in the folder, but they are not
+equal:
+
+| | Scanner (primary) | Photos already in the folder (secondary) |
+| --- | --- | --- |
+| Who makes the file | yosuga, from the document scanner's output | Another app or the user |
+| Framing | Cropped and straightened to the card | Whatever the photo is |
+| Front and back | Paired when two pages are scanned in one capture, or when a back is scanned later for an image (ADR 0014, 0016) | Never paired. Each file is one single-sided image |
+| When it is sent | Right after capture, if analysis is set up (ADR 0015) | Only when the user asks: one image, or all unprocessed (ADR 0022) |
+| Needs Google Play services | Yes | No |
+
+A consequence of the third row: a front and a back that sit in the folder as
+two separate photos are two images with two analyses, and the back yields its
+own candidate. yosuga does not try to guess pairs from file names or
+timestamps, and there is no control for choosing an existing file as a back.
+To get one card from both sides, scan the back from the image's screen; the
+scan is saved next to the front and the two are analyzed together.
+
 ```mermaid
 sequenceDiagram
   actor User
@@ -191,12 +213,8 @@ Points that shape this flow:
 - **QR codes win.** QR codes are read on the device and laid over what the
   model returned, because they carry exact values (ADR 0013).
 - **Two-sided cards are one analysis.** A front and its back are sent in one
-  request, and the result belongs to the front image (ADR 0014). A pair exists
-  only when yosuga made it: two pages scanned in one capture, or a back
-  scanned later for an existing image (ADR 0016). Photos that were already in
-  the folder are never paired, so a front and a back imported as two files are
-  two images with two analyses, and there is no way to pick an existing file
-  as the back.
+  request, and the result belongs to the front image (ADR 0014). Only the
+  scanner makes a pair; see "Two ways in" below.
 - **Nothing is saved without review.** The model's output is stored as
   candidates. Only `completeReview` turns candidates into cards.
 - **Duplicates are suggested, never merged automatically.** The review screen
