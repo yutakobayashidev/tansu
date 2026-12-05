@@ -91,16 +91,16 @@ The `release` environment holds the key:
 | `RELEASE_KEY_ALIAS` | variable | The key's alias |
 | `RELEASE_CERT_SHA256` | variable | SHA-256 of the signing certificate; the workflow fails if the APK is signed by another |
 
-Create the key once, with a validity of 25 years or more, and keep the keystore
-and its password in a password manager. Losing it means no further updates to
-installed copies.
+Create the key once with `scripts/setup-release-key`. It needs the 1Password
+CLI (`op`) and `gh`, both signed in. It generates an RSA 4096 key valid for
+10,000 days, stores the keystore and its password in 1Password, reads them
+back to check, and only then registers the four values above. It prints the
+certificate's SHA-256 and never the key or the password, and it refuses to run
+when a key is already registered. Losing the 1Password item means no further
+updates to installed copies.
 
-```bash
-keytool -genkeypair -keystore yosuga-release.p12 -storetype PKCS12 \
-  -alias yosuga -keyalg RSA -keysize 4096 -validity 10000 \
-  -dname "CN=yosuga"
-keytool -list -v -keystore yosuga-release.p12 -alias yosuga | grep SHA256
-```
+The certificate's name is public and cannot change; set `DNAME` to override the
+default (`CN=Yuta Kobayashi, C=JP`).
 
 To sign a local build with the same checks:
 
