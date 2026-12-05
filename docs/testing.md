@@ -1,7 +1,7 @@
 # Testing
 
 How to run the unit tests, the Maestro flows on the emulator, and checks on a
-physical device. First-time setup is in the [README](../README.md).
+physical device. First-time setup is in [development.md](development.md).
 
 ## Unit tests
 

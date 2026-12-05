@@ -33,7 +33,8 @@ import kotlinx.coroutines.launch
  *
  * `fixture` は `three-people`（3 人）、`needs-attention`（`FN` 空と形式不正の `EMAIL`）、
  * `same-fn`（`FN` が一致する 2 人）、`no-card`（該当なし）、`alternate-script`（氏名を漢字とローマ字で併記した 1 人）、
- * `qr-card`（`.maestro/fixtures/qr/card-qr.jpg` の読み取り。`EMAIL` を読み違え、携帯と URL を落とした 1 人）。
+ * `qr-card`（`.maestro/fixtures/qr/card-qr.jpg` の読み取り。`EMAIL` を読み違え、携帯と URL を落とした 1 人）、
+ * `demo-ja`・`demo-en`（README の画面写真用。項目をひととおり埋めた 1 人）。
  * QR コードの読み取りは差し替えないので、`qr-card` は QR 入りの画像と組み合わせると QR の値が重なる。
  *
  * `qr=card-qr` を足すと、QR コードの読み取りも ML Kit を使わず、`card-qr.jpg` の QR と同じ vCard を返す偽物にする。
@@ -125,6 +126,30 @@ class FakeAnalysisActivity : ComponentActivity() {
         "qr-card" to
           listOf(
             card("検証 花子", "株式会社見本システムズ", listOf("hanako.kensh0@example.com"), fnAlt = "Hanako Kensho")
+          ),
+        // README の画面写真用。`.maestro/fixtures/demo/` の card-a.jpg と card-b.jpg の内容に合わせる。
+        "demo-ja" to
+          listOf(
+            card("山田 太郎", "株式会社サンプル商事", listOf("taro.yamada@example.co.jp"), fnAlt = "Taro Yamada")
+              .copy(
+                orgUnit = "営業部",
+                title = "部長",
+                tel = listOf("03-0000-0000"),
+                telCell = listOf("090-0000-0000"),
+                adr = "〒100-0000 東京都千代田区架空町1-2-3 サンプルビル5F",
+                url = listOf("www.example.co.jp"),
+              )
+          ),
+        "demo-en" to
+          listOf(
+            card("Jane Doe", "Example Widgets Inc.", listOf("jane.doe@example.com"))
+              .copy(
+                orgUnit = "Product",
+                title = "Product Manager",
+                tel = listOf("+1 555 0100"),
+                adr = "123 Example Street, Springfield",
+                url = listOf("example.com"),
+              )
           ),
       )
 
