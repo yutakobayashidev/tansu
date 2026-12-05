@@ -172,6 +172,45 @@ class ReviewViewModelTest {
   }
 
   @Test
+  fun addingABackThatFailsToAnalyzeKeepsThePreviousResultWithinReach() = runBlocking {
+    // ADR 0016: 裏を足した解析が失敗しても、表だけで読んだ前の結果を失わない。
+    folders.select(TREE)
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    val viewModel = viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }
+    val before = viewModel.analyzeAndReview()
+    api.enqueueStatus(500)
+
+    viewModel.addBack(fakePage(OTHER_IMAGE))
+
+    val failed = viewModel.await { it is ReviewUiState.NotAnalyzed } as ReviewUiState.NotAnalyzed
+    assertNotNull(failed.failure)
+    assertTrue(failed.hasPreviousResult)
+
+    viewModel.restorePreviousResult()
+
+    val restored = viewModel.await { it is ReviewUiState.Reviewing } as ReviewUiState.Reviewing
+    assertEquals(before.review.candidates, restored.review.candidates)
+    assertEquals(2, api.requestCount)
+  }
+
+  @Test
+  fun savedImageWhoseReanalysisFailedOpensTheImageDetailWhenTheReasonIsForgotten() = runBlocking {
+    // 名刺は残っている。理由を覚えていない（アプリを開き直した）ときは、画像詳細でやり直せるようにする。
+    folders.select(TREE)
+    api.enqueue(AnalysisFixture.JapaneseSingle)
+    viewModel().also { it.await { state -> state is ReviewUiState.NotAnalyzed } }.run {
+      analyzeAndReview()
+      saveAndAwait()
+    }
+    cards.startAnalysis(HASH, again = true)
+    cards.recordFailure(HASH)
+
+    val reopened = viewModel()
+
+    assertEquals(ReviewUiState.AlreadyCompleted(HASH), reopened.await { it !is ReviewUiState.Loading })
+  }
+
+  @Test
   fun addingABackWithoutWritePermissionKeepsTheStateAndReportsWhy() = runBlocking {
     folders.select(TREE)
     access.writable.clear()

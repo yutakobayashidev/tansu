@@ -305,6 +305,24 @@ class ImageDetailViewModelTest {
   }
 
   @Test
+  fun reanalysisThatFailedCanBeStartedAgain() = runBlocking {
+    // 解析し直しが失敗しても、名刺は残る。画像詳細から、もう一度解析し直せる。
+    val hash = saveFromFolder("山田 太郎")
+    cards.startAnalysis(hash, again = true)
+    cards.recordFailure(hash)
+    val viewModel = viewModel(hash)
+    val loaded = viewModel.awaitLoaded()
+    assertTrue(loaded.reanalysisFailed)
+    assertEquals(1, loaded.cards.size)
+
+    viewModel.analyzeAgain()
+
+    val event = withContext(Dispatchers.Default) { withTimeout(5_000) { viewModel.events.first() } }
+    assertEquals(DOCUMENT, (event as ImageDetailEvent.Reanalyzing).image.uri)
+    assertEquals(listOf(DOCUMENT to AnalysisMode.Again), queue.enqueued)
+  }
+
+  @Test
   fun addingABackWhenTheOriginalIsGoneReportsWhy() = runBlocking {
     val hash = saveFromFolder("山田 太郎")
     access.delete(DOCUMENT)

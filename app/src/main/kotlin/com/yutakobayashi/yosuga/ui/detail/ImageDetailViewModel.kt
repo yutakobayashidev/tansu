@@ -55,6 +55,11 @@ sealed interface ImageDetailUiState {
      * 起きる。撮り直さずに、解析し直せるようにする。
      */
     val hasUnanalyzedBack: Boolean = false,
+    /**
+     * 解析し直しが失敗したまま、または途中で止まったままか（ADR 0016）。保存済みの名刺は前の結果のまま残っている。
+     * もう一度、解析し直せるようにする。
+     */
+    val reanalysisFailed: Boolean = false,
     /** この画像の名刺にまとめた、ほかの名刺の写真（ADR 0019）。両面なら表、裏の順。 */
     val mergedFiles: List<File> = emptyList(),
     /** 名刺を最初に保存した時刻（エポックからのミリ秒）。分からない名刺は載らない。 */
@@ -180,10 +185,13 @@ class ImageDetailViewModel(
     reanalyze(current) { original -> folders.addBack(original.uri, page, now()) }
   }
 
-  /** 足してある裏と表で、解析し直す（ADR 0016）。裏を足したのに解析していないときだけ使える。 */
+  /**
+   * 解析し直す（ADR 0016）。裏を足したのに解析していないときと、解析し直しが失敗したままのときだけ使える。
+   * 裏があれば、表と裏で解析する。
+   */
   fun analyzeAgain() {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isBusy || !current.hasUnanalyzedBack) return
+    if (current.isBusy || !(current.hasUnanalyzedBack || current.reanalysisFailed)) return
     reanalyze(current) {}
   }
 
@@ -241,11 +249,13 @@ class ImageDetailViewModel(
     val saved = cards.cards(sourceImage)
     if (saved.isEmpty()) return ImageDetailUiState.Missing
     val back = cards.backImage(sourceImage)
+    val status = cards.analysis(sourceImage)?.status
     return ImageDetailUiState.Loaded(
       cards.file(image),
       saved,
       backFile = back?.let(cards::file),
-      isAnalyzing = cards.analysis(sourceImage)?.status == AnalysisStatus.Analyzing,
+      isAnalyzing = status == AnalysisStatus.Analyzing,
+      reanalysisFailed = status == AnalysisStatus.Failed,
       // 組は記録したが、裏をまだ取り込んでいない。裏は、表と一緒に解析するときに取り込む。
       hasUnanalyzedBack = back == null && cards.backOf(sourceImage) != null,
       registeredAt = cards.registeredAt(sourceImage),

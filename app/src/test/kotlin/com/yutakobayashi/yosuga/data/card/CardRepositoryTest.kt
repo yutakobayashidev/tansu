@@ -320,6 +320,54 @@ class CardRepositoryTest {
   }
 
   @Test
+  fun analyzingAgainThatFailsShowsTheImageWithSavedCardsAsCompleted() = runTest {
+    // 名刺は残っているので、フォルダの一覧では「未処理」に戻さない。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+    saveCards(hash, "山田 太郎")
+
+    repository.startAnalysis(hash, again = true)
+    assertEquals(ImageProgress.Completed, repository.progress(listOf(hash))[hash])
+    repository.recordFailure(hash)
+
+    assertEquals(ImageProgress.Completed, repository.progress(listOf(hash))[hash])
+    assertFalse(repository.hasPreviousResult(hash))
+  }
+
+  @Test
+  fun analyzingAgainThatFailsKeepsTheCandidatesThatWereAwaitingReview() = runTest {
+    // ADR 0016: 裏を足した解析が失敗しても、表だけで読んだ前の結果に戻れる。
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordReadResult(hash, listOf(candidate(hash, "山田 太郎")))
+
+    repository.startAnalysis(hash, again = true)
+    repository.recordFailure(hash)
+
+    assertEquals(AnalysisStatus.Failed, repository.analysis(hash)!!.status)
+    assertEquals(ImageProgress.Unprocessed, repository.progress(listOf(hash))[hash])
+    assertTrue(repository.hasPreviousResult(hash))
+    assertTrue(repository.restorePreviousResult(hash))
+    assertEquals(
+      AnalysisStatus.AwaitingReview(listOf(candidate(hash, "山田 太郎"))),
+      repository.analysis(hash)!!.status,
+    )
+    assertFalse(repository.hasPreviousResult(hash))
+  }
+
+  @Test
+  fun failedFirstAnalysisHasNoPreviousResultToRestore() = runTest {
+    val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
+    repository.startAnalysis(hash)
+    repository.recordFailure(hash)
+
+    assertFalse(repository.hasPreviousResult(hash))
+    assertFalse(repository.restorePreviousResult(hash))
+    assertEquals(AnalysisStatus.Failed, repository.analysis(hash)!!.status)
+  }
+
+  @Test
   fun analyzingAgainDiscardsTheCandidatesThatWereAwaitingReview() = runTest {
     val hash = repository.import(ByteArrayInputStream(IMAGE)).sourceImage
     repository.startAnalysis(hash)

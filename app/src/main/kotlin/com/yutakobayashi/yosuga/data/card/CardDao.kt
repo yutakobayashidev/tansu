@@ -71,6 +71,13 @@ internal interface CardDao {
   @Query("SELECT COUNT(*) FROM card WHERE source_image = :sourceImage")
   suspend fun cardCount(sourceImage: String): Int
 
+  /** [sourceImages] のうち、保存済みの名刺を持つもの。 */
+  @Query("SELECT DISTINCT source_image FROM card WHERE source_image IN (:sourceImages)")
+  suspend fun sourceImagesWithCards(sourceImages: List<String>): List<String>
+
+  @Query("SELECT COUNT(*) FROM candidate WHERE source_image = :sourceImage")
+  suspend fun candidateCount(sourceImage: String): Int
+
   /** [sourceImage] から保存した名刺のうち [uid] の 1 件を消す。消した行数を返す。 */
   @Query("UPDATE two_sided_card SET back_image = :backImage WHERE front_image = :frontImage")
   suspend fun replaceBack(frontImage: String, backImage: String): Int

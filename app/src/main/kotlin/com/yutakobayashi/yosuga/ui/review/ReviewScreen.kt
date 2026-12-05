@@ -147,6 +147,7 @@ fun ReviewScreen(
     onBack = onBack,
     onOpenSettings = onOpenSettings,
     onAnalyze = viewModel::analyze,
+    onRestorePreviousResult = viewModel::restorePreviousResult,
     onSelect = viewModel::select,
     onSave = viewModel::save,
     onChooseDuplicate = viewModel::chooseDuplicate,
@@ -172,6 +173,8 @@ internal fun ReviewScreen(
   modifier: Modifier = Modifier,
   onChooseDuplicate: (index: Int, choice: DuplicateChoice) -> Unit = { _, _ -> },
   onDeleteImage: () -> Unit = {},
+  /** 解析し直す前の読み取り結果の確認に戻る（ADR 0016）。 */
+  onRestorePreviousResult: () -> Unit = {},
   /** 裏を撮って解析する（ADR 0016）。スキャナを使えない端末では `null` にし、ボタンを出さない。 */
   onAddBack: (() -> Unit)? = null,
   loadImage: ImageLoader = { null },
@@ -247,7 +250,13 @@ internal fun ReviewScreen(
               }
             }
           is ReviewUiState.NotAnalyzed ->
-            BeforeAnalysis(state.failure, isSettingsComplete, onOpenSettings, onAnalyze)
+            BeforeAnalysis(
+              state.failure,
+              isSettingsComplete,
+              onOpenSettings,
+              onAnalyze,
+              onRestorePreviousResult.takeIf { state.hasPreviousResult },
+            )
           is ReviewUiState.Reviewing ->
             if (state.review.isNoCardsFound) {
               NoCardsFound(enabled = !state.isSaving, onClose = onSave)
@@ -297,6 +306,7 @@ private fun BeforeAnalysis(
   isSettingsComplete: Boolean,
   onOpenSettings: () -> Unit,
   onAnalyze: () -> Unit,
+  onRestorePreviousResult: (() -> Unit)? = null,
 ) {
   Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     if (!isSettingsComplete) SettingsRequiredNotice(onOpenSettings = onOpenSettings)
@@ -336,6 +346,16 @@ private fun BeforeAnalysis(
       modifier = Modifier.fillMaxWidth().testTag(ReviewTestTags.ANALYZE_BUTTON),
     ) {
       Text(stringResource(if (failure == null) R.string.review_analyze else R.string.review_retry))
+    }
+    // 裏を足した解析が失敗しても、表だけで読んだ前の結果は残っている（ADR 0016）。
+    if (onRestorePreviousResult != null) {
+      Text(stringResource(R.string.review_previous_result_hint), style = MaterialTheme.typography.bodyMedium)
+      OutlinedButton(
+        onClick = onRestorePreviousResult,
+        modifier = Modifier.fillMaxWidth().testTag(ReviewTestTags.PREVIOUS_RESULT),
+      ) {
+        Text(stringResource(R.string.review_previous_result_action))
+      }
     }
   }
 }
@@ -677,6 +697,7 @@ object ReviewTestTags {
   const val ADD_BACK = "review_add_back"
   const val REPLACES_NOTICE = "review_replaces_notice"
   const val ANALYZE_BUTTON = "review_analyze_button"
+  const val PREVIOUS_RESULT = "review_previous_result"
   const val ANALYZING = "review_analyzing"
   const val FAILURE = "review_failure"
   const val FAILURE_OPEN_SETTINGS = "review_failure_open_settings"
