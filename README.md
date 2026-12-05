@@ -25,8 +25,9 @@ back to a person.
 
 ## Features
 
-- **Scan or import.** Capture a card, front and back, with the built-in
-  document scanner, or pick a folder of photos you already have.
+- **Scan cards.** Capture a card, front and back, with the built-in document
+  scanner; the two sides are read together as one card. Photos you already
+  have can be imported from a folder too, one side per photo.
 - **Review before saving.** Nothing is saved until you confirm it. See what
   was read next to the photo, drop a wrong candidate, or keep several people
   from one photo.
