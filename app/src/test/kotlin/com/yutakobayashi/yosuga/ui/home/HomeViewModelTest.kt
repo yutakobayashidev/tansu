@@ -99,6 +99,39 @@ class HomeViewModelTest {
   }
 
   @Test
+  fun analyzingAllEnqueuesEveryUnprocessedImageAsARetry() = runBlocking {
+    // 失敗した解析も、利用者がまとめて解析を頼んだときには送り直す。
+    val queue = RecordingAnalysisQueue()
+    replaceViewModel(FakeDocumentScanner(), isAnalysisReady = true, queue = queue)
+    access.documents += FakeDocument.of(TREE, "a.jpg", 1, ByteArray(16) { it.toByte() })
+    access.documents += FakeDocument.of(TREE, "b.jpg", 2, ByteArray(16) { (it + 1).toByte() })
+    viewModel.onFolderSelected(TREE)
+    awaitFolder { it is FolderUiState.Loaded && it.images.size == 2 && it.images.all { image -> image.progress != null } }
+
+    viewModel.analyzeAllUnprocessed()
+
+    assertEquals(setOf("$TREE/document/a.jpg", "$TREE/document/b.jpg"), queue.enqueued.toSet())
+    assertEquals(listOf(AnalysisMode.Retry, AnalysisMode.Retry), queue.modes)
+
+    viewModel.cancelWaitingAnalyses()
+
+    assertEquals(1, queue.cancelled)
+  }
+
+  @Test
+  fun analyzingAllDoesNothingWithoutAnalysisSettings() = runBlocking {
+    val queue = RecordingAnalysisQueue()
+    replaceViewModel(FakeDocumentScanner(), isAnalysisReady = false, queue = queue)
+    access.documents += FakeDocument.of(TREE, "a.jpg", 1, ByteArray(16) { it.toByte() })
+    viewModel.onFolderSelected(TREE)
+    awaitFolder { it is FolderUiState.Loaded && it.images.all { image -> image.progress != null } }
+
+    viewModel.analyzeAllUnprocessed()
+
+    assertTrue(queue.enqueued.isEmpty())
+  }
+
+  @Test
   fun lostPermissionAsksToReselect() = runBlocking {
     viewModel.onFolderSelected(TREE)
     awaitFolder { it is FolderUiState.Loaded }
@@ -277,12 +310,19 @@ class HomeViewModelTest {
   /** 列に入れた画像を記録し、解析はしない。[pending] を変えて、列が進んだことにする。 */
   private class RecordingAnalysisQueue : AnalysisQueue {
     val enqueued = mutableListOf<String>()
+    val modes = mutableListOf<AnalysisMode>()
+    var cancelled = 0
     override val pending = MutableStateFlow(emptySet<String>())
     override val failures = MutableStateFlow(emptyMap<String, QueuedAnalysisFailure>())
 
     override fun enqueue(documentUri: String, mode: AnalysisMode) {
       enqueued += documentUri
+      modes += mode
       pending.value = pending.value + documentUri
+    }
+
+    override fun cancelWaiting() {
+      cancelled++
     }
   }
 

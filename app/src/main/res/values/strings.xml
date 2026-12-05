@@ -108,6 +108,20 @@
     <plurals name="home_analyzing">
         <item quantity="other">%1$d 枚を解析しています。終わると「確認待ち」になります。撮影を終えるには、スキャナを閉じてください。</item>
     </plurals>
+    <string name="home_analysis_cancel">中止</string>
+    <plurals name="home_analyze_all">
+        <item quantity="other">未処理の %1$d 枚を解析</item>
+    </plurals>
+    <plurals name="home_analyze_all_title">
+        <item quantity="other">%1$d 枚を解析しますか？</item>
+    </plurals>
+    <plurals name="home_analyze_all_body">
+        <item quantity="other">未処理の画像 %1$d 枚を、1 枚ずつ解析の接続先へ送信します。以前に失敗した画像も、もう一度送信します。終わった画像は「確認待ち」になります。</item>
+    </plurals>
+    <string name="home_analyze_all_confirm">解析する</string>
+    <string name="home_analyze_all_dismiss">キャンセル</string>
+    <string name="home_analysis_halted_title">解析を止めました</string>
+    <string name="home_analysis_halted_rest">残りの画像は送信していません。</string>
     <string name="capture_write_not_permitted_title">フォルダに保存できません</string>
     <string name="capture_write_not_permitted_body">撮影した画像は、選んだフォルダに保存します。いまのフォルダは読み取りだけが許可されています。フォルダを選び直し、書き込みも許可してください。</string>
     <string name="capture_scanner_unavailable">この端末では撮影できません。フォルダに置いた名刺画像を解析してください。</string>

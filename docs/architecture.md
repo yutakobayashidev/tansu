@@ -139,7 +139,34 @@ destinations are the `NavKey`s in `NavigationKeys.kt`: `Home`, `Review`,
 
 An image is identified by the SHA-256 of its bytes (`ContentHash`), not by its
 file name. Importing copies the file into app storage unchanged, so the saved
-card always has the picture it was read from (ADR 0003).
+card always has the picture it was read from (ADR 0003). Identity is exact:
+the same file under two names is one image and is sent once, while a second
+photo of the same card, or the same photo re-encoded or resized, is a
+different image and is analyzed again. Recognizing that two images show the
+same person is the job of duplicate detection, which compares what was read
+from the cards, not the pictures (ADR 0019).
+
+### Two ways in
+
+The scanner is the way yosuga is meant to be used. The folder is where the
+photos live, and it doubles as a second way in for photos that already exist.
+The two share everything after the image is in the folder, but they are not
+equal:
+
+| | Scanner (primary) | Photos already in the folder (secondary) |
+| --- | --- | --- |
+| Who makes the file | yosuga, from the document scanner's output | Another app or the user |
+| Framing | Cropped and straightened to the card | Whatever the photo is |
+| Front and back | Paired when two pages are scanned in one capture, or when a back is scanned later for an image (ADR 0014, 0016) | Never paired. Each file is one single-sided image |
+| When it is sent | Right after capture, if analysis is set up (ADR 0015) | Only when the user asks: one image, or all unprocessed (ADR 0022) |
+| Needs Google Play services | Yes | No |
+
+A consequence of the third row: a front and a back that sit in the folder as
+two separate photos are two images with two analyses, and the back yields its
+own candidate. yosuga does not try to guess pairs from file names or
+timestamps, and there is no control for choosing an existing file as a back.
+To get one card from both sides, scan the back from the image's screen; the
+scan is saved next to the front and the two are analyzed together.
 
 ```mermaid
 sequenceDiagram
@@ -172,10 +199,15 @@ sequenceDiagram
 
 Points that shape this flow:
 
-- **Analyses run in a queue.** The review screen and continuous capture both
-  enqueue; `AnalysisQueue` imports the image and runs one analysis at a time in
+- **Analyses run in a queue.** The review screen, continuous capture and the
+  home screen's "analyze all unprocessed" button all enqueue; `AnalysisQueue` imports the image and runs one analysis at a time in
   an application-wide scope. Leaving the screen does not stop it, and the
   result waits as `AwaitingReview` (ADR 0015).
+- **The queue stops when the next image would fail the same way.** A usage
+  limit, an authentication failure or a missing setting does not depend on the
+  image, so the queue drops the images still waiting instead of sending them.
+  A failure that belongs to one image (network, unreadable image, malformed
+  response) does not stop it (ADR 0022).
 - **One request per analysis.** `AnalysisClient.analyze` sends at most one HTTP
   request and never retries on its own. A retry is the user running a failed
   analysis again.
@@ -186,7 +218,8 @@ Points that shape this flow:
 - **QR codes win.** QR codes are read on the device and laid over what the
   model returned, because they carry exact values (ADR 0013).
 - **Two-sided cards are one analysis.** A front and its back are sent in one
-  request, and the result belongs to the front image (ADR 0014).
+  request, and the result belongs to the front image (ADR 0014). Only the
+  scanner makes a pair; see "Two ways in" below.
 - **Nothing is saved without review.** The model's output is stored as
   candidates. Only `completeReview` turns candidates into cards.
 - **Duplicates are suggested, never merged automatically.** The review screen
@@ -384,8 +417,15 @@ changes them.
 - **Contacts** (`data.contacts`): `ContactsSync` runs at startup and whenever
   `CardRepository.revision` changes. It writes each card into the address book
   the user chose and stores a fingerprint of what it wrote. The sync is
-  one-way: a contact edited or deleted on the contacts side is left alone
-  (ADR 0018).
+  one-way (ADR 0018), and it never overwrites silently:
+  - A contact **edited on the contacts side** is left as it is, also when the
+    card changes in yosuga afterwards. yosuga compares the contact with the
+    fingerprint of what it last wrote; if they differ, it skips the contact
+    and the settings screen shows how many were skipped. The user can then
+    choose to overwrite them with yosuga's content.
+  - A contact **deleted on the contacts side** is not created again.
+  - A card **deleted in yosuga** removes its contact, unless that contact was
+    edited on the contacts side.
 
 ## Testing seams
 

@@ -324,10 +324,11 @@ class ReviewViewModelTest {
 
   @Test
   fun queueKeepsTheFailureReasonAndMovesOnToTheNextImage() = runBlocking {
-    // ADR 0015: 列で失敗した名刺を開くと、失敗の理由が出る。1 枚の失敗で列は止まらない。
+    // ADR 0015: 列で失敗した名刺を開くと、失敗の理由が出る。その 1 枚だけの理由なら、列は止まらない。
+    // 次の画像でも同じ理由で失敗する場合に止まることは、SequentialAnalysisQueueTest で確かめる。
     access.documents += FakeDocument.of(TREE, OTHER_NAME, 2, OTHER_IMAGE)
     val queue = queue()
-    api.enqueueStatus(429)
+    api.enqueueCompletion("not json")
     api.enqueue(AnalysisFixture.JapaneseSingle)
 
     queue.enqueue(DOCUMENT)
