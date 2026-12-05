@@ -195,6 +195,19 @@ class CardRepository(
   }
 
   /**
+   * リクエストを送れなかった解析を、送る前の状態に戻す（ADR 0023）。
+   *
+   * 初めての解析なら `未解析` に戻す。相手に何も届いていないので、失敗した解析として残さない。列は、あとで
+   * 送り直してよい。解析し直し（候補か保存済みの名刺がある）なら `失敗` にし、ほかの失敗と同じに扱う。
+   */
+  suspend fun recordNotSent(sourceImage: ContentHash): Unit = write {
+    database.withTransaction {
+      val fresh = dao.candidateCount(sourceImage.value) == 0 && dao.cardCount(sourceImage.value) == 0
+      transition(sourceImage, from = listOf(ANALYZING), to = if (fresh) NOT_ANALYZED else FAILED)
+    }
+  }
+
+  /**
    * `失敗` の解析に、解析し直す前の読み取り結果（候補）が残っているか。
    *
    * 確認待ちの名刺に裏を足して解析し直し、それが失敗したときに残る（ADR 0016）。

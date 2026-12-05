@@ -118,6 +118,8 @@ dependencies {
 
   // Network
   implementation(libs.okhttp)
+  // アプリを閉じても解析を続け、起動時に残りを再開する（ADR 0023）
+  implementation(libs.androidx.work.runtime.ktx)
   // 解析クライアントの型・スキーマ・指示文（ADR 0007）
   implementation(project(":analysis-core"))
   // 名刺の QR コードを端末内で読む。モデルは Google Play 開発者サービスから取得する版（ADR 0013）
@@ -142,6 +144,7 @@ dependencies {
   testImplementation(libs.robolectric)
   testImplementation(libs.androidx.test.core)
   testImplementation(libs.okhttp.mockwebserver)
+  testImplementation(libs.androidx.work.testing)
   // Compose の画面テストは Robolectric で JVM 上に回し、CI の単体テストに含める（#57）
   testImplementation(libs.androidx.compose.ui.test.junit4)
 

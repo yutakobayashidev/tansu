@@ -222,7 +222,8 @@ class ReviewViewModel(
           QueuedAnalysisFailure.Unavailable ->
             if (justAnalyzed) ReviewUiState.Unavailable else ReviewUiState.NotAnalyzed(Failure.Unknown)
           QueuedAnalysisFailure.NotConfigured -> ReviewUiState.NotAnalyzed(Failure.NotConfigured)
-          QueuedAnalysisFailure.Unexpected -> ReviewUiState.NotAnalyzed(Failure.Unknown)
+          QueuedAnalysisFailure.Unexpected,
+          QueuedAnalysisFailure.Interrupted -> ReviewUiState.NotAnalyzed(Failure.Unknown)
           is QueuedAnalysisFailure.Analysis -> ReviewUiState.NotAnalyzed(Failure.Analysis(failure.reason))
           null ->
             if (analysis?.status == AnalysisStatus.Failed && cards.cards(hash).isNotEmpty()) {

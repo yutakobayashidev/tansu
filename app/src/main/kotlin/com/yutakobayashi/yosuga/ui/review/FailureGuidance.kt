@@ -27,7 +27,8 @@ fun QueuedAnalysisFailure.toFailure(): Failure =
     is QueuedAnalysisFailure.Analysis -> Failure.Analysis(reason)
     QueuedAnalysisFailure.NotConfigured -> Failure.NotConfigured
     QueuedAnalysisFailure.Unavailable,
-    QueuedAnalysisFailure.Unexpected -> Failure.Unknown
+    QueuedAnalysisFailure.Unexpected,
+    QueuedAnalysisFailure.Interrupted -> Failure.Unknown
   }
 
 /**
@@ -40,6 +41,7 @@ fun Failure.guidance(): FailureGuidance =
     is Failure.Analysis ->
       when (reason) {
         AnalysisFailure.Authentication -> FailureGuidance(R.string.review_failed_authentication)
+        AnalysisFailure.NotSent,
         AnalysisFailure.Network -> FailureGuidance(R.string.review_failed_network)
         AnalysisFailure.RateLimited -> FailureGuidance(R.string.review_failed_rate_limited)
         // 上限が戻る時刻はエラーコードからは分からないので示さない。使用量は ChatGPT の設定で確かめてもらう。

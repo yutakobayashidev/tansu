@@ -2,10 +2,14 @@ package com.yutakobayashi.yosuga
 
 import android.app.Application
 import android.content.Context
+import androidx.work.WorkManager
 import com.yutakobayashi.yosuga.data.analysis.AnalysisClientProvider
 import com.yutakobayashi.yosuga.data.analysis.AnalysisQueue
 import com.yutakobayashi.yosuga.data.analysis.AnalysisRunner
-import com.yutakobayashi.yosuga.data.analysis.SequentialAnalysisQueue
+import com.yutakobayashi.yosuga.data.analysis.AnalysisStep
+import com.yutakobayashi.yosuga.data.analysis.BackgroundAnalysis
+import com.yutakobayashi.yosuga.data.analysis.StartedWorkMarkers
+import com.yutakobayashi.yosuga.data.analysis.WorkManagerAnalysisQueue
 import com.yutakobayashi.yosuga.data.auth.AuthMethodSelection
 import com.yutakobayashi.yosuga.data.auth.ByoAuthMethod
 import com.yutakobayashi.yosuga.data.auth.SharedPreferencesAuthMethodSelectionStore
@@ -165,8 +169,25 @@ class AppContainer(context: Context) {
     )
   }
 
-  /** 連続撮影で、撮った名刺を画面とは別に解析する（ADR 0015）。 */
-  val analysisQueue: AnalysisQueue by lazy { SequentialAnalysisQueue(folderRepository, analysisRunner, appScope) }
+  private val workManagerQueue: WorkManagerAnalysisQueue by lazy {
+    WorkManagerAnalysisQueue(WorkManager.getInstance(context), appScope)
+  }
+
+  /**
+   * 解析の列。画像 1 枚を WorkManager の仕事 1 つにし、アプリを閉じても続け、起動時に残りを再開する（ADR 0015・0023）。
+   */
+  val analysisQueue: AnalysisQueue
+    get() = workManagerQueue
+
+  /** WorkManager の仕事から呼ぶ、1 枚ぶんの解析（ADR 0023）。 */
+  val backgroundAnalysis: BackgroundAnalysis by lazy {
+    BackgroundAnalysis(
+      step = AnalysisStep(folderRepository, analysisRunner),
+      progress = workManagerQueue,
+      markers =
+        StartedWorkMarkers(context.getSharedPreferences(StartedWorkMarkers.FILE_NAME, Context.MODE_PRIVATE)),
+    )
+  }
 
   private companion object {
     const val SOURCE_IMAGE_DIRECTORY = "source-images"

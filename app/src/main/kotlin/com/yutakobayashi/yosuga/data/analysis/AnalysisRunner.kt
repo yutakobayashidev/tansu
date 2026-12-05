@@ -93,7 +93,12 @@ class AnalysisRunner(
             throw e
           }
         is AnalysisClientResult.Failed -> {
-          repository.recordFailure(sourceImage)
+          if (result.failure == AnalysisFailure.NotSent) {
+            // 相手に何も届いていない。送る前の状態に戻し、あとで送り直せるようにする（ADR 0023）。
+            repository.recordNotSent(sourceImage)
+          } else {
+            repository.recordFailure(sourceImage)
+          }
           AnalysisRunResult.Failed(result.failure)
         }
       }
