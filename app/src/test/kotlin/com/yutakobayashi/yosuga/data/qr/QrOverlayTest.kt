@@ -132,6 +132,25 @@ class QrOverlayTest {
   }
 
   @Test
+  fun urlPrintedWithoutASchemeIsTheSameAsTheOneInTheQrCode() {
+    // 印字は `example.com`、QR は `https://example.com/`。同じ場所なので、2 件にしない。印字の値を残す。
+    for (printed in listOf("example.com", "Example.com/", "http://example.com")) {
+      val only = candidate("検証 花子", CardDetails.fromRaw(url = listOf(printed)))
+
+      assertEquals(printed, listOf(only), overlay(listOf(only), QrCode.Url("https://example.com/")))
+    }
+  }
+
+  @Test
+  fun urlWithADifferentPathIsAdded() {
+    val only = candidate("検証 花子", CardDetails.fromRaw(url = listOf("example.com")))
+
+    val merged = overlay(listOf(only), QrCode.Url("https://example.com/profile")).single()
+
+    assertEquals(2, merged.details.url.size)
+  }
+
+  @Test
   fun urlIsNotAddedWhenThereAreSeveralCandidates() {
     val candidates = listOf(candidate("山田 太郎"), candidate("佐藤 一郎"))
 

@@ -227,6 +227,20 @@ class AnalysisRunnerTest {
   }
 
   @Test
+  fun nameThatIsNotSplitIntoComponentsIsNotKeptAsTheStructuredName() = runTest {
+    // `N` は `姓;名;…` の形で受け取る。氏名をそのまま返されたら使わない。連絡先の「姓」に氏名の全体が入るため。
+    val hash = importImage()
+    val unsplit = AnalysisFixture.JapaneseSingle.content.replace("\"山田;太郎;;;\"", "\"山田 太郎\"")
+    check(unsplit != AnalysisFixture.JapaneseSingle.content)
+    val client = AnalysisClient { AnalysisClientResult.Read(CardReading.parseCards(unsplit)!!) }
+
+    val result = runner(client).run(hash) as AnalysisRunResult.Read
+
+    assertEquals(null, result.candidates.single().details.n)
+    assertEquals("山田 太郎", result.candidates.single().fn?.value)
+  }
+
+  @Test
   fun unreadableImageFailsWithoutSendingARequest() = runTest {
     val hash = repository.import(ByteArrayInputStream("not an image".toByteArray())).sourceImage
 

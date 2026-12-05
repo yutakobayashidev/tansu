@@ -66,6 +66,7 @@ import com.yutakobayashi.yosuga.domain.Uid
 import com.yutakobayashi.yosuga.ui.common.DeleteImageAction
 import com.yutakobayashi.yosuga.ui.common.canCaptureBack
 import com.yutakobayashi.yosuga.ui.common.failureMessage
+import com.yutakobayashi.yosuga.ui.common.nameParts
 import com.yutakobayashi.yosuga.ui.common.registeredDate
 import com.yutakobayashi.yosuga.ui.common.rememberBackCapture
 import com.yutakobayashi.yosuga.ui.review.PropertyRow
@@ -227,28 +228,27 @@ private fun Loaded(
             .testTag(if (side == 0) ImageDetailTestTags.IMAGE else ImageDetailTestTags.BACK_IMAGE),
       )
     }
-    // 片面の名刺画像には、裏を後から足せる（ADR 0016）。
-    if (state.hasUnanalyzedBack || state.reanalysisFailed) {
-      // 裏は足してあるが、まだ表と裏で解析していない。または、解析し直しが失敗したまま残っている。
-      // どちらも、撮り直さずに解析し直せる。
-      if (state.reanalysisFailed) {
-        Text(
-          stringResource(R.string.reanalysis_failed_notice),
-          style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.testTag(ImageDetailTestTags.REANALYSIS_FAILED),
-        )
+    // 解析し直しは、いつでもできる（ADR 0016）。読み取りが違っていたときや、指示文が新しくなったときに使う。
+    // 保存済みの名刺は、新しい結果を確認して保存するまで残る。
+    if (state.reanalysisFailed) {
+      Text(
+        stringResource(R.string.reanalysis_failed_notice),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag(ImageDetailTestTags.REANALYSIS_FAILED),
+      )
+    }
+    if (onAnalyzeAgain != null) {
+      OutlinedButton(
+        onClick = onAnalyzeAgain,
+        enabled = !state.isBusy,
+        modifier = Modifier.fillMaxWidth().testTag(ImageDetailTestTags.ANALYZE_AGAIN),
+      ) {
+        val hasBack = state.hasUnanalyzedBack || state.backFile != null
+        Text(stringResource(if (hasBack) R.string.back_analyze_again else R.string.reanalysis_retry))
       }
-      if (onAnalyzeAgain != null) {
-        OutlinedButton(
-          onClick = onAnalyzeAgain,
-          enabled = !state.isBusy,
-          modifier = Modifier.fillMaxWidth().testTag(ImageDetailTestTags.ANALYZE_AGAIN),
-        ) {
-          val hasBack = state.hasUnanalyzedBack || state.backFile != null
-          Text(stringResource(if (hasBack) R.string.back_analyze_again else R.string.reanalysis_retry))
-        }
-      }
-    } else if (onAddBack != null && state.backFile == null) {
+    }
+    // 片面の名刺画像には、裏を後から足せる（ADR 0016）。裏を足してあれば、撮り直さずに上のボタンで解析し直す。
+    if (onAddBack != null && state.backFile == null && !state.hasUnanalyzedBack) {
       OutlinedButton(
         onClick = onAddBack,
         enabled = !state.isBusy,
@@ -347,7 +347,7 @@ private fun SavedCardItem(index: Int, card: Card, registeredAt: Long?, enabled: 
       PropertyRow(stringResource(R.string.property_fn), card.fn.value)
       val details = card.details
       details.fnAlt?.let { PropertyRow(stringResource(R.string.property_fn_alt), it.value) }
-      details.n?.let { PropertyRow(stringResource(R.string.property_n), it.value) }
+      details.n?.let { PropertyRow(stringResource(R.string.property_n), nameParts(it.value)) }
       details.org?.let { PropertyRow(stringResource(R.string.property_org), it.value) }
       details.orgAlt?.let { PropertyRow(stringResource(R.string.property_org_alt), it.value) }
       details.orgUnit?.let { PropertyRow(stringResource(R.string.property_org_unit), it.value) }

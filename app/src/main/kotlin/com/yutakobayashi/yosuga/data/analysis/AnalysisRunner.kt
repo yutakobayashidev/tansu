@@ -137,7 +137,9 @@ private fun ReadCard.toCandidate(sourceImage: ContentHash): Candidate =
     details =
       CardDetails.fromRaw(
         fnAlt = fnAlt,
-        n = n,
+        // `N` は `姓;名;…` の形でなければ使わない。区切りの無い値（氏名をそのまま入れたもの）を姓として扱うと、
+        // 連絡先の「姓」に氏名の全体が入る。
+        n = n?.takeIf { ';' in it },
         org = org,
         orgAlt = orgAlt,
         orgUnit = orgUnit,

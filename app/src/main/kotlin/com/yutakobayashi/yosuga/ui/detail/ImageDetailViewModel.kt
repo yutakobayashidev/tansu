@@ -186,12 +186,13 @@ class ImageDetailViewModel(
   }
 
   /**
-   * 解析し直す（ADR 0016）。裏を足したのに解析していないときと、解析し直しが失敗したままのときだけ使える。
-   * 裏があれば、表と裏で解析する。
+   * 解析し直す（ADR 0016）。いつでも使える。裏があれば、表と裏で解析する。
+   *
+   * 保存済みの名刺は、解析し直した結果を確認して保存するまで残る。
    */
   fun analyzeAgain() {
     val current = _state.value as? ImageDetailUiState.Loaded ?: return
-    if (current.isBusy || !(current.hasUnanalyzedBack || current.reanalysisFailed)) return
+    if (current.isBusy) return
     reanalyze(current) {}
   }
 

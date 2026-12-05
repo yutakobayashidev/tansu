@@ -65,6 +65,13 @@
     <string name="property_fn">氏名</string>
     <string name="property_fn_alt">別表記</string>
     <string name="property_n">姓名の構成</string>
+    <string name="name_part">%1$s %2$s</string>
+    <string name="name_part_separator">" / "</string>
+    <string name="name_part_family">姓</string>
+    <string name="name_part_given">名</string>
+    <string name="name_part_additional">ミドルネーム</string>
+    <string name="name_part_prefix">敬称</string>
+    <string name="name_part_suffix">接尾辞</string>
     <string name="property_org">組織</string>
     <string name="property_org_alt">組織の別表記</string>
     <string name="property_org_unit">部署</string>

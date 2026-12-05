@@ -80,6 +80,7 @@ import com.yutakobayashi.yosuga.ui.common.DeleteImageAction
 import com.yutakobayashi.yosuga.ui.common.canCaptureBack
 import com.yutakobayashi.yosuga.ui.common.duplicateReasonText
 import com.yutakobayashi.yosuga.ui.common.failureMessage
+import com.yutakobayashi.yosuga.ui.common.nameParts
 import com.yutakobayashi.yosuga.ui.common.rememberBackCapture
 import com.yutakobayashi.yosuga.ui.home.FolderThumbnails
 import com.yutakobayashi.yosuga.ui.home.SettingsRequiredNotice
@@ -563,7 +564,15 @@ private fun Properties(index: Int, review: CandidateReview) {
         tag = ReviewTestTags.property(index, "FN"),
       )
     details.fnAlt?.let { row(R.string.property_fn_alt, null, "FN_ALT", it) }
-    details.n?.let { row(R.string.property_n, CardField.N, "N", it) }
+    details.n?.let {
+      PropertyRow(
+        label = stringResource(R.string.property_n),
+        value = nameParts(it.value),
+        attention = Attention.None,
+        tag = ReviewTestTags.property(index, "N"),
+        fromQr = candidate.isFromQr(CardField.N, it),
+      )
+    }
     details.org?.let { row(R.string.property_org, CardField.Org, "ORG", it) }
     details.orgAlt?.let { row(R.string.property_org_alt, null, "ORG_ALT", it) }
     details.orgUnit?.let { row(R.string.property_org_unit, CardField.OrgUnit, "ORG_UNIT", it) }

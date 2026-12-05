@@ -39,11 +39,21 @@ object QrOverlay {
     return candidates.mapIndexed { index, candidate -> if (index == target) contact.overlay(candidate) else candidate }
   }
 
-  /** 候補が 1 件なら、その候補の URL に足す。同じ URL が既にあれば足さない。 */
+  private fun sameLocation(a: String, b: String): Boolean = locationKey(a) == locationKey(b)
+
+  private fun locationKey(url: String): String =
+    url.trim().lowercase().removePrefix("https://").removePrefix("http://").trimEnd('/')
+
+  /**
+   * 候補が 1 件なら、その候補の URL に足す。同じ URL が既にあれば足さない。
+   *
+   * 印字は `example.com`、QR は `https://example.com/` のように、同じ場所を別の書き方で指すことが多い。
+   * スキームと末尾の `/` と大文字小文字の違いだけなら、同じ URL とみなす。印字の値を残す（ADR 0012）。
+   */
   private fun addUrl(candidates: List<Candidate>, raw: String): List<Candidate> {
     val candidate = candidates.singleOrNull() ?: return candidates
     val url = PropertyValue.of(raw) ?: return candidates
-    if (url in candidate.details.url) return candidates
+    if (candidate.details.url.any { sameLocation(it.value, url.value) }) return candidates
     return listOf(
       candidate.copy(
         details = candidate.details.copy(url = candidate.details.url + url),
