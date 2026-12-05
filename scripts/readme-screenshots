@@ -11,9 +11,11 @@ trap 'rm -rf "$work"' EXIT
 
 magick -size 540x960 xc:none -fill white -draw 'roundrectangle 0,0 539,959 30,30' "$work/mask.png"
 for name in home review detail; do
-  magick "$source_dir/$name.png" -resize '540x960!' "$work/mask.png" -alpha off -compose CopyOpacity -composite \
-    \( +clone -background '#00000050' -shadow 50x12+0+8 \) +swap -background none -layers merge +repage \
-    "$work/$name.png"
+  magick "$source_dir/$name.png" -resize '540x960!' "$work/scaled.png"
+  # 角を丸める。マスクの白い部分だけを残す。
+  magick "$work/scaled.png" "$work/mask.png" -alpha off -compose CopyOpacity -composite "$work/rounded.png"
+  magick "$work/rounded.png" \( +clone -background '#00000050' -shadow 50x12+0+8 \) +swap \
+    -background none -layers merge +repage "$work/$name.png"
 done
 magick "$work/home.png" "$work/review.png" "$work/detail.png" -background none +smush 4 "$work/row.png"
 magick "$work/row.png" -background '#f3f1f6' -gravity center -extent '%[fx:w+60]x%[fx:h+40]' -flatten -strip "$out"
