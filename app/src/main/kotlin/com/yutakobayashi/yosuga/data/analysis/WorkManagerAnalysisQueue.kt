@@ -48,6 +48,12 @@ class WorkManagerAnalysisQueue(private val workManager: WorkManager, private val
   private val _halted = MutableStateFlow<QueuedAnalysisFailure?>(null)
   override val halted: StateFlow<QueuedAnalysisFailure?> = _halted.asStateFlow()
 
+  /**
+   * 列から外したが、WorkManager がまだ「終わっていない」と伝えてくる画像。取り消しは少し遅れて届くので、
+   * その間に届いた一覧で、外した画像が戻って見えないようにする。
+   */
+  private val cancelled = HashSet<String>()
+
   /** このプロセスで入れた仕事の、解析のしかた。強いほうを入れ直すかを決めるのに使う。 */
   private val modes = HashMap<String, AnalysisMode>()
 
@@ -59,7 +65,9 @@ class WorkManagerAnalysisQueue(private val workManager: WorkManager, private val
       workManager.getWorkInfosByTagFlow(TAG).collect { infos ->
         val unfinished = infos.filterNot { it.state.isFinished }.mapNotNullTo(HashSet()) { it.documentUri }
         synchronized(this@WorkManagerAnalysisQueue) {
-          stored.value = unfinished
+          // 取り消しが届いた画像は、覚えておかなくてよい。
+          cancelled.retainAll(unfinished)
+          stored.value = unfinished - cancelled
           unseen.update { it - unfinished }
           modes.keys.retainAll(unfinished + unseen.value)
           publish()
@@ -77,6 +85,7 @@ class WorkManagerAnalysisQueue(private val workManager: WorkManager, private val
         // 同じ画像が待っていて、頼まれた解析のしかたが強くなければ、加えない。
         if (waiting && current != null && current >= mode) return
         modes[documentUri] = maxOf(current ?: mode, mode)
+        cancelled -= documentUri
         unseen.update { it + documentUri }
         publish()
         // 待っているだけの仕事は、強い解析のしかたで入れ直す。それ以外は、あれば後ろに足す。解析中の仕事を
@@ -101,6 +110,7 @@ class WorkManagerAnalysisQueue(private val workManager: WorkManager, private val
   override fun cancelWaiting() {
     val keep = running
     synchronized(this) {
+      cancelled += _pending.value - setOfNotNull(keep)
       unseen.update { current -> current.filterTo(HashSet()) { it == keep } }
       modes.keys.retainAll(setOfNotNull(keep))
       // WorkManager が取り消しを伝えてくるまでの間も、外したものを見せない。
@@ -110,7 +120,9 @@ class WorkManagerAnalysisQueue(private val workManager: WorkManager, private val
     // 解析中の 1 枚は最後まで進める。要求を取り消して、利用枠だけを使うことをしない（ADR 0015）。
     scope.launch(Dispatchers.IO) {
       workManager.getWorkInfosByTag(TAG).get().forEach { info ->
-        if (!info.state.isFinished && info.documentUri != keep) workManager.cancelWorkById(info.id)
+        // 外したあとに入れ直された画像は、取り消さない。
+        val stillCancelled = synchronized(this@WorkManagerAnalysisQueue) { info.documentUri in cancelled }
+        if (!info.state.isFinished && stillCancelled) workManager.cancelWorkById(info.id)
       }
     }
   }
